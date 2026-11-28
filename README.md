@@ -1,0 +1,21 @@
+# ValleRead
+
+Lector y editor de documentos Markdown y de texto para Windows. Abres una carpeta y ves todos sus documentos en un índice; los lees cómodamente y los editas en el mismo sitio.
+
+## Instalar en un PC nuevo
+
+1. Instala [Node.js](https://nodejs.org) (versión LTS).
+2. Descarga el repositorio (**Code → Download ZIP**) y descomprímelo.
+3. En esa carpeta, ejecuta `npm install` y después `npm run dist`.
+4. Abre `release\ValleRead Setup 1.0.0.exe`.
+
+## Funciones
+
+- Índice de carpetas con recuento de palabras; varias carpetas a la vez.
+- Edición híbrida: el Markdown se ve formateado y se edita directamente. Modo Leer con Ctrl+E.
+- «Leer seguido»: todos los capítulos de una carpeta, uno detrás de otro, con índice.
+- Guardado automático y una copia diaria de cada documento (versiones anteriores).
+- Si otro programa (por ejemplo, una IA) cambia un documento, se recarga solo.
+- Buscar y reemplazar en toda la carpeta, enlaces `[[ ]]` entre documentos, esquema de títulos, objetivo diario de palabras, corrector ortográfico, tema claro u oscuro, modo foco.
+
+Atajos de teclado: F1 dentro de la app. Detalles técnicos en [CLAUDE.md](CLAUDE.md).

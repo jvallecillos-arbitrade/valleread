@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'">
+  <title>ValleRead</title>
+  <link rel="stylesheet" href="../../dist/styles.css">
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar">
+      <div class="side-head">
+        <button class="icon-btn" id="btn-open-folder" title="Abrir carpeta (Ctrl+Mayús+O)"></button>
+        <button class="icon-btn" id="btn-open-file" title="Abrir documento (Ctrl+O)"></button>
+        <button class="icon-btn" id="btn-new-file" title="Nuevo documento (Ctrl+N)"></button>
+        <span class="grow"></span>
+        <button class="icon-btn" id="btn-search" title="Buscar en todos los documentos (Ctrl+Mayús+F)"></button>
+      </div>
+      <div id="search-panel" hidden>
+        <div class="search-fields">
+          <input id="search-input" type="text" placeholder="Buscar en la carpeta…" spellcheck="false">
+          <input id="replace-input" type="text" placeholder="Reemplazar por…" spellcheck="false">
+          <div class="search-opts">
+            <label title="Distinguir mayúsculas"><input type="checkbox" id="opt-case"> Aa</label>
+            <label title="Palabra completa"><input type="checkbox" id="opt-word"> Palabra</label>
+            <label title="Expresión regular"><input type="checkbox" id="opt-regex"> .*</label>
+            <span class="grow"></span>
+            <button class="text-btn" id="btn-replace-all">Reemplazar todo</button>
+          </div>
+        </div>
+        <div id="search-summary"></div>
+        <div id="search-results"></div>
+      </div>
+      <div id="tree"></div>
+      <div id="side-empty">
+        <p>Abre una carpeta para ver todos sus documentos.</p>
+        <button class="primary-btn" id="btn-open-folder-2">Abrir carpeta</button>
+        <div id="recent"></div>
+      </div>
+    </aside>
+    <div class="resizer" id="resizer-left"></div>
+    <main id="main">
+      <div id="tabs"></div>
+      <div id="banner" hidden></div>
+      <div id="doc-area">
+        <div id="editor"></div>
+        <article id="reader" hidden></article>
+        <div id="welcome">
+          <div class="welcome-inner">
+            <h1>ValleRead</h1>
+            <p>Abre una carpeta con tus documentos o arrastra aquí un archivo.</p>
+            <div class="welcome-actions">
+              <button class="primary-btn" id="btn-welcome-folder">Abrir carpeta</button>
+              <button class="text-btn" id="btn-welcome-file">Abrir documento</button>
+            </div>
+            <div id="welcome-recent"></div>
+          </div>
+        </div>
+      </div>
+      <footer id="status">
+        <span id="st-words"></span>
+        <span id="st-folder"></span>
+        <span id="st-goal"></span>
+        <span class="grow"></span>
+        <span id="st-saved"></span>
+        <button class="st-btn" id="btn-mode" title="Alternar Editar / Leer (Ctrl+E)">Editar</button>
+        <button class="st-btn" id="btn-outline" title="Mostrar u ocultar el esquema (Ctrl+Mayús+E)"></button>
+        <button class="st-btn" id="btn-focus" title="Modo foco (F11)"></button>
+        <button class="st-btn" id="btn-theme" title="Tema claro u oscuro"></button>
+        <button class="st-btn" id="btn-settings" title="Ajustes"></button>
+      </footer>
+    </main>
+    <div class="resizer" id="resizer-right"></div>
+    <aside id="outline">
+      <div class="outline-head">Esquema</div>
+      <div id="outline-list"></div>
+    </aside>
+  </div>
+  <div id="modal-root"></div>
+  <div id="toast" hidden></div>
+  <script src="../../dist/app.js"></script>
+</body>
+</html>

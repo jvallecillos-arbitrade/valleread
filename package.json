@@ -1,0 +1,61 @@
+{
+  "name": "valleread",
+  "productName": "ValleRead",
+  "version": "1.0.0",
+  "description": "Leer, escribir y organizar documentos Markdown y de texto",
+  "main": "src/main/main.js",
+  "private": true,
+  "scripts": {
+    "bundle": "node tools/bundle.js",
+    "start": "node tools/bundle.js && electron .",
+    "dist": "node tools/bundle.js && electron-builder --win --x64"
+  },
+  "build": {
+    "appId": "es.valle.valleread",
+    "productName": "ValleRead",
+    "directories": { "output": "release" },
+    "files": [
+      "src/main/**",
+      "dist/**",
+      "src/renderer/index.html",
+      "assets/**",
+      "package.json"
+    ],
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "ValleRead",
+      "deleteAppDataOnUninstall": false
+    },
+    "fileAssociations": [
+      { "ext": ["md", "markdown", "mdown", "mkd"], "name": "Markdown", "description": "Documento Markdown", "role": "Editor" },
+      { "ext": ["txt"], "name": "Texto", "description": "Documento de texto", "role": "Editor" }
+    ]
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8",
+    "esbuild": "^0.24.0"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "^6.18.0",
+    "@codemirror/commands": "^6.7.0",
+    "@codemirror/lang-markdown": "^6.3.0",
+    "@codemirror/language": "^6.10.0",
+    "@codemirror/language-data": "^6.5.0",
+    "@codemirror/search": "^6.5.0",
+    "@codemirror/state": "^6.4.0",
+    "@codemirror/view": "^6.34.0",
+    "@fontsource/literata": "^5.1.0",
+    "@lezer/highlight": "^1.2.0",
+    "chokidar": "^3.6.0",
+    "markdown-it": "^14.1.0",
+    "markdown-it-task-lists": "^2.1.1"
+  }
+}
