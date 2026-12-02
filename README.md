@@ -4,6 +4,10 @@ Lector y editor de documentos Markdown y de texto para Windows. Abres una carpet
 
 ## Instalar en un PC nuevo
 
+La forma rápida: descarga `ValleRead-Setup-….exe` de la última versión en **[Releases](https://github.com/jvallecillos-arbitrade/valleread/releases/latest)** y ábrelo.
+
+Para compilarlo tú:
+
 1. Instala [Node.js](https://nodejs.org) (versión LTS).
 2. Descarga el repositorio (**Code → Download ZIP**) y descomprímelo.
 3. En esa carpeta, ejecuta `npm install` y después `npm run dist`.
