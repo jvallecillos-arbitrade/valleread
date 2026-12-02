@@ -3,6 +3,7 @@ import { EditorView } from '@codemirror/view';
 import { createEditor, replaceKeepingCursor, headingsOf, hooks, isMarkdown, isProse } from './editor.js';
 import { renderMarkdown, renderPlain, countWords, formatNumber } from './markdown.js';
 import { icon } from './icons.js';
+import { CHANGELOG } from './changelog.js';
 
 const api = window.api;
 const P = api.path;
@@ -973,6 +974,7 @@ function showSettings() {
     <label class="field"><span>Ancho del texto</span><select id="set-width"><option value="narrow">Estrecho</option><option value="medium">Medio</option><option value="wide">Ancho</option><option value="full">Toda la ventana</option></select></label>
     <label class="field"><span>Objetivo de palabras al día (0 = sin objetivo)</span><input id="set-goal" type="number" min="0" step="100"></label>
     <label class="check"><input id="set-counts" type="checkbox"> Mostrar el número de palabras en el índice</label>
+    <label class="check"><input id="set-updates" type="checkbox"> Avisar de versiones nuevas (una vez al día)</label>
     <p class="hint">Copias de seguridad: ValleRead guarda una copia de cada documento la primera vez que lo cambias cada día (las 60 últimas).</p>`;
   const sizeSel = wrap.querySelector('#set-size');
   for (let s = 13; s <= 26; s++) sizeSel.innerHTML += '<option value="' + s + '">' + s + ' px</option>';
@@ -982,6 +984,7 @@ function showSettings() {
   wrap.querySelector('#set-width').value = st.lineWidth || 'medium';
   wrap.querySelector('#set-goal').value = st.dailyGoal || 0;
   wrap.querySelector('#set-counts').checked = st.showCounts !== false;
+  wrap.querySelector('#set-updates').checked = st.updateAuto !== false;
   const apply = async () => {
     await saveSettings({
       theme: wrap.querySelector('#set-theme').value,
@@ -989,7 +992,8 @@ function showSettings() {
       fontSize: +sizeSel.value,
       lineWidth: wrap.querySelector('#set-width').value,
       dailyGoal: Math.max(0, +wrap.querySelector('#set-goal').value || 0),
-      showCounts: wrap.querySelector('#set-counts').checked
+      showCounts: wrap.querySelector('#set-counts').checked,
+      updateAuto: wrap.querySelector('#set-updates').checked
     });
     applyTypography(); await applyTheme(); renderSidebar(); updateStatus();
     ed.view.requestMeasure();
@@ -1011,6 +1015,115 @@ function showHelp() {
     ].map(r => '<tr><td><kbd>' + r[0] + '</kbd></td><td>' + r[1] + '</td></tr>').join('') + '</table>',
     buttons: [{ label: 'Cerrar', primary: true, action: c => c() }]
   });
+}
+
+// ---------- versión y actualizaciones ----------
+let appVersion = '';
+let updateInfo = null;     // versión más nueva encontrada
+let onUpdateProgress = null;
+
+function isNewer(a, b) {
+  const p = v => String(v || '').replace(/^v/i, '').split('.').slice(0, 3).map(n => parseInt(n, 10) || 0);
+  const x = p(a), y = p(b);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+}
+
+const cleanErr = e => String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+
+function entryHtml(e, isNew) {
+  return '<div class="about-entry"><h3>' + esc(e.version) + (e.title ? ' · ' + esc(e.title) : '') +
+    (isNew ? '<span class="new">disponible</span>' : e.date ? '<small>' + esc(e.date) + '</small>' : '') + '</h3>' +
+    '<ul>' + (e.items || []).map(i => '<li>' + esc(i) + '</li>').join('') + '</ul></div>';
+}
+
+// Descarga e instala la versión nueva: ValleRead guarda, se cierra y el instalador la vuelve a abrir
+async function installUpdate(setStatus) {
+  try { await saveAll(); } catch (e) { /* se guarda también al cerrar */ }
+  setStatus('Descargando la ' + updateInfo.version + '…');
+  onUpdateProgress = p => setStatus('Descargando la ' + updateInfo.version + '… ' + Math.round(p * 100) + ' %');
+  try {
+    await api.update.install();
+    onUpdateProgress = null;
+    setStatus('Instalando… ValleRead se cerrará y se volverá a abrir solo.');
+    return true;
+  } catch (e) {
+    onUpdateProgress = null;
+    setStatus('No se pudo actualizar: ' + cleanErr(e));
+    return false;
+  }
+}
+
+function showAbout(known, heading) {
+  if (known && isNewer(known.version, appVersion)) updateInfo = known;
+  const wrap = document.createElement('div');
+  wrap.innerHTML =
+    '<div class="about-head"><img src="../../assets/icon.png" alt=""><div><div class="about-name">ValleRead</div>' +
+    '<div class="about-ver">Versión ' + esc(appVersion) + '</div></div></div>' +
+    '<div class="about-box"><span class="ab-status"></span><button class="text-btn ab-action"></button></div>' +
+    '<div class="about-list"></div>';
+  const status = wrap.querySelector('.ab-status'), action = wrap.querySelector('.ab-action'), list = wrap.querySelector('.about-list');
+  const setStatus = t => { status.textContent = t; };
+  const render = () => {
+    const avail = updateInfo && isNewer(updateInfo.version, appVersion);
+    list.innerHTML = (avail ? entryHtml({ version: updateInfo.version, title: updateInfo.title, items: updateInfo.items.length ? updateInfo.items : ['Ver las novedades en GitHub.'] }, true) : '') +
+      CHANGELOG.map(e => entryHtml(e, false)).join('');
+    if (avail) {
+      setStatus('Hay una versión nueva: la ' + updateInfo.version + '.');
+      action.textContent = 'Instalar la ' + updateInfo.version;
+      action.className = 'primary-btn ab-action';
+      action.onclick = async () => { action.disabled = true; if (!(await installUpdate(setStatus))) action.disabled = false; };
+    } else {
+      action.textContent = 'Buscar actualizaciones';
+      action.className = 'text-btn ab-action';
+      action.onclick = check;
+    }
+  };
+  const check = async () => {
+    action.disabled = true;
+    setStatus('Buscando…');
+    try {
+      const r = await api.update.check();
+      if (r.newer) { updateInfo = r.info; render(); }
+      else setStatus('Tienes la última versión.');
+    } catch (e) { setStatus('No se pudo comprobar: ' + cleanErr(e)); }
+    action.disabled = false;
+  };
+  setStatus(heading || 'Tienes la versión ' + appVersion + '.');
+  render();
+  openModal({
+    title: heading ? 'Novedades' : 'Acerca de ValleRead', wide: true, body: wrap,
+    buttons: [
+      { label: 'Todas las versiones en GitHub', action: () => window.open('https://github.com/jvallecillos-arbitrade/valleread/releases') },
+      { label: 'Cerrar', primary: true, action: c => c() }
+    ]
+  });
+}
+
+// aviso arriba cuando la comprobación diaria encuentra una versión nueva
+function showUpdateBar(info) {
+  updateInfo = info;
+  const bar = $('update-bar');
+  bar.hidden = false;
+  bar.innerHTML = '<span class="ub-text">Hay una versión nueva de ValleRead: <b>' + esc(info.version) + '</b>' + (info.title ? ' · ' + esc(info.title) : '') + '</span>' +
+    '<button class="text-btn" id="ub-notes">Novedades</button><button class="primary-btn" id="ub-install">Instalar y reiniciar</button>' +
+    '<button class="tab-close" id="ub-close" title="Más tarde"></button>';
+  $('ub-close').innerHTML = icon('x', 14);
+  const text = bar.querySelector('.ub-text');
+  $('ub-notes').onclick = () => showAbout(info);
+  $('ub-close').onclick = () => { bar.hidden = true; };
+  $('ub-install').onclick = async () => {
+    $('ub-install').disabled = true;
+    if (!(await installUpdate(t => { text.textContent = t; }))) $('ub-install').disabled = false;
+  };
+}
+
+// la primera vez que se abre una versión nueva, sus novedades
+async function whatsNewOnce() {
+  const st = S.settings;
+  const from = st.updateFrom || (st.lastVersion && st.lastVersion !== appVersion ? st.lastVersion : null);
+  if (st.lastVersion !== appVersion || st.updateFrom) await saveSettings({ lastVersion: appVersion, updateFrom: null });
+  if (from && isNewer(appVersion, from)) showAbout(null, '¡Actualizado a la ' + appVersion + '!');
 }
 
 // ---------- foco y paneles ----------
@@ -1087,10 +1200,13 @@ async function init() {
   $('btn-outline').onclick = toggleOutline;
   $('btn-focus').onclick = toggleFocus;
   $('btn-theme').onclick = async () => { const dark = document.documentElement.dataset.theme === 'dark'; await saveSettings({ theme: dark ? 'light' : 'dark' }); applyTheme(); };
-  $('btn-settings').onclick = e => showMenu(e.clientX - 160, e.clientY - 150, [
+  $('btn-settings').onclick = e => showMenu(e.clientX - 200, e.clientY - 210, [
     { label: 'Ajustes…', action: showSettings },
     { label: 'Atajos de teclado', action: showHelp },
-    { label: 'Abrir carpeta de copias', action: () => api.versions.openFolder() }
+    { label: 'Abrir carpeta de copias', action: () => api.versions.openFolder() },
+    { sep: true },
+    { label: 'Buscar actualizaciones…', action: () => showAbout(updateInfo) },
+    { label: 'Acerca de ValleRead y novedades', action: () => showAbout(updateInfo) }
   ]);
   $('search-input').addEventListener('keydown', e => { if (e.key === 'Enter') runSearch(); });
   ['opt-case', 'opt-word', 'opt-regex'].forEach(id => $(id).addEventListener('change', () => { if ($('search-input').value) runSearch(); }));
@@ -1112,6 +1228,9 @@ async function init() {
   });
 
   api.on('fs:changed', onFsChanged);
+  api.on('update:available', info => showUpdateBar(info));
+  api.on('update:progress', p => { if (onUpdateProgress) onUpdateProgress(p); });
+  appVersion = await api.version();
   api.on('app:open-path', p => openPath(p));
   api.on('app:before-close', async () => {
     try { await saveAll(); persistTabs(); await api.settings.set({ openTabs: S.settings.openTabs, activeTab: S.settings.activeTab }); } catch (e) { /* cerrar igualmente */ }
@@ -1145,10 +1264,11 @@ async function init() {
     activate(act || S.tabs[0] || null);
   }
   render();
+  whatsNewOnce();
 }
 
 init();
 
 // para las pruebas automáticas (VALLEREAD_TEST)
-window.__vr = { S, openPath, openDoc, setMode, openBook, toggleSearch, saveSettings, applyTheme, showSettings, quickOpen, get ed() { return ed; },
+window.__vr = { S, openPath, openDoc, setMode, openBook, toggleSearch, saveSettings, applyTheme, showSettings, quickOpen, showAbout, showUpdateBar, get ed() { return ed; },
   search: async q => { toggleSearch(true); $('search-input').value = q; await runSearch(); } };

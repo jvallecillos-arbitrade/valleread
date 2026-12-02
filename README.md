@@ -11,7 +11,7 @@ Para compilarlo tú:
 1. Instala [Node.js](https://nodejs.org) (versión LTS).
 2. Descarga el repositorio (**Code → Download ZIP**) y descomprímelo.
 3. En esa carpeta, ejecuta `npm install` y después `npm run dist`.
-4. Abre `release\ValleRead Setup 1.0.0.exe`.
+4. Abre `release\ValleRead-Setup-x.y.z.exe`.
 
 ## Funciones
 
@@ -21,5 +21,7 @@ Para compilarlo tú:
 - Guardado automático y una copia diaria de cada documento (versiones anteriores).
 - Si otro programa (por ejemplo, una IA) cambia un documento, se recarga solo.
 - Buscar y reemplazar en toda la carpeta, enlaces `[[ ]]` entre documentos, esquema de títulos, objetivo diario de palabras, corrector ortográfico, tema claro u oscuro, modo foco.
+
+- Avisa una vez al día si hay una versión nueva y la instala desde la propia app (se desactiva en Ajustes). Botón de ajustes › Acerca de ValleRead y novedades.
 
 Atajos de teclado: F1 dentro de la app. Detalles técnicos en [CLAUDE.md](CLAUDE.md).

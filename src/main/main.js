@@ -5,7 +5,9 @@ const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
 const crypto = require('crypto');
+const { spawn } = require('child_process');
 const chokidar = require('chokidar');
+const updater = require('./updater');
 
 const TEXT_EXT = new Set(['.md', '.markdown', '.mdown', '.mkd', '.txt', '.text', '.json', '.yaml', '.yml', '.csv', '.tsv',
   '.xml', '.html', '.htm', '.css', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.py', '.cs', '.java', '.c', '.cpp', '.h',
@@ -213,7 +215,7 @@ function createWindow() {
   if (b.maximized) win.maximize();
   win.setMenu(null);
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
-  win.once('ready-to-show', () => { win.show(); if (TEST) runTest(); });
+  win.once('ready-to-show', () => { win.show(); if (TEST) runTest(); else if (TEST_UPDATE) runUpdateTest(); });
 
   try { session.defaultSession.setSpellCheckerLanguages(['es-ES']); } catch (e) { /* Windows usa su corrector */ }
 
@@ -329,6 +331,54 @@ ipcMain.handle('versions:read', async (e, p) => decode(await fsp.readFile(p)));
 ipcMain.handle('shell:showItem', (e, p) => shell.showItemInFolder(p));
 ipcMain.handle('shell:openVersions', () => { fs.mkdirSync(versionsRoot(), { recursive: true }); return shell.openPath(versionsRoot()); });
 ipcMain.handle('app:initialFile', () => fileFromArgs(process.argv));
+ipcMain.handle('app:version', () => app.getVersion());
+
+// ---------- versiones nuevas ----------
+let updateInfo = null;      // la última versión más nueva encontrada
+let pendingInstaller = null; // instalador descargado: se lanza al cerrar la app
+
+function noteChecked() { const st = loadSettings(); st.updateLastCheck = Date.now(); saveSettings(st); }
+
+ipcMain.handle('update:check', async () => {
+  const info = await updater.latest();
+  noteChecked();
+  const newer = updater.isNewer(info.version, app.getVersion());
+  if (newer) updateInfo = info;
+  return { newer, info };
+});
+
+ipcMain.handle('update:install', async () => {
+  if (!updateInfo) throw new Error('No hay ninguna versión nueva preparada.');
+  const file = await updater.download(updateInfo, p => { if (win && !win.isDestroyed()) win.webContents.send('update:progress', p); });
+  pendingInstaller = file;
+  const st = loadSettings(); st.updateFrom = app.getVersion(); saveSettings(st);
+  // se cierra como siempre (guardando lo pendiente) y el instalador se lanza al salir
+  setTimeout(() => { if (win && !win.isDestroyed()) win.close(); }, 400);
+  return true;
+});
+
+app.on('quit', () => {
+  if (!pendingInstaller) return;
+  // --updated /S: instala sin preguntar; --force-run: vuelve a abrir ValleRead al terminar
+  try { spawn(pendingInstaller, ['--updated', '/S', '--force-run'], { detached: true, stdio: 'ignore' }).unref(); } catch (e) { /* se queda la versión actual */ }
+});
+
+// una vez al día (si está activado en Ajustes), un minuto después de abrir y luego cada hora
+function autoUpdates() {
+  updater.cleanOld();
+  const tick = async () => {
+    const s = loadSettings();
+    if (s.updateAuto === false || updateInfo) return;
+    if (s.updateLastCheck && Date.now() - s.updateLastCheck < updater.DAY) return;
+    try {
+      const info = await updater.check();
+      noteChecked();
+      if (info) { updateInfo = info; if (win && !win.isDestroyed()) win.webContents.send('update:available', info); }
+    } catch (e) { /* sin conexión: se vuelve a intentar dentro de una hora */ }
+  };
+  setTimeout(tick, 60 * 1000);
+  setInterval(tick, 60 * 60 * 1000);
+}
 
 function countWords(text) {
   const clean = text.replace(/```[\s\S]*?```/g, ' ').replace(/[#>*_`~\[\]()!|-]+/g, ' ');
@@ -340,6 +390,37 @@ function countWords(text) {
 // VALLEREAD_TEST=<carpeta de salida> VALLEREAD_TEST_OPEN=<carpeta de documentos>
 const TEST = process.env.VALLEREAD_TEST;
 if (TEST) app.setPath('userData', path.join(TEST, 'datos'));
+
+// VALLEREAD_TEST_UPDATE=<carpeta>: consulta GitHub, descarga el instalador (sin instalarlo),
+// captura la ventana «Acerca de» con una versión disponible y escribe actualizacion.json
+const TEST_UPDATE = process.env.VALLEREAD_TEST_UPDATE;
+if (TEST_UPDATE) app.setPath('userData', path.join(TEST_UPDATE, 'datos'));
+
+async function runUpdateTest() {
+  const out = TEST_UPDATE, log = { version: app.getVersion() };
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  try {
+    fs.mkdirSync(out, { recursive: true });
+    win.setSize(1200, 800);
+    await wait(1500);
+    const info = await updater.latest();
+    log.latest = info.version; log.title = info.title; log.items = info.items; log.url = info.url; log.size = info.size;
+    log.newer = updater.isNewer(info.version, app.getVersion());
+    const file = await updater.download(info, null);
+    log.downloaded = fs.statSync(file).size;
+    fs.unlinkSync(file);
+    // la ventana como si la publicada fuera más nueva
+    const fake = Object.assign({}, info, { version: '9.9.0' });
+    await win.webContents.executeJavaScript('__vr.showAbout(' + JSON.stringify(fake) + '); null', true);
+    await wait(800);
+    fs.writeFileSync(path.join(out, 'acerca-disponible.png'), (await win.webContents.capturePage()).toPNG());
+    await win.webContents.executeJavaScript('document.querySelector(".modal-back") && document.querySelector(".modal-back").remove(); __vr.showUpdateBar(' + JSON.stringify(fake) + '); null', true);
+    await wait(500);
+    fs.writeFileSync(path.join(out, 'aviso.png'), (await win.webContents.capturePage()).toPNG());
+  } catch (e) { log.error = String(e && e.stack || e); }
+  fs.writeFileSync(path.join(out, 'actualizacion.json'), JSON.stringify(log, null, 2));
+  app.exit(0);
+}
 
 async function runTest() {
   const out = TEST, folder = process.env.VALLEREAD_TEST_OPEN;
@@ -383,7 +464,7 @@ async function runTest() {
 }
 
 // ---------- arranque ----------
-if (!TEST && !app.requestSingleInstanceLock()) {
+if (!TEST && !TEST_UPDATE && !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', (e, argv) => {
@@ -393,6 +474,6 @@ if (!TEST && !app.requestSingleInstanceLock()) {
     const f = fileFromArgs(argv);
     if (f) win.webContents.send('app:open-path', f);
   });
-  app.whenReady().then(createWindow);
+  app.whenReady().then(() => { createWindow(); if (!TEST && !TEST_UPDATE && app.isPackaged) autoUpdates(); });
   app.on('window-all-closed', () => { if (watcher) watcher.close().catch(() => {}); app.quit(); });
 }

@@ -9,14 +9,14 @@ Electron + CodeMirror 6. La interfaz se empaqueta con esbuild en `dist/`.
 ```
 npm install
 npm start          # empaqueta la interfaz y abre la app en modo desarrollo
-npm run dist       # genera release\ValleRead Setup x.y.z.exe (instalador por usuario, sin administrador)
+npm run dist       # genera release\ValleRead-Setup-x.y.z.exe (instalador por usuario, sin administrador)
 ```
 
 Con `VALLEREAD_DEV=1`, Ctrl+Mayús+I abre las herramientas de desarrollo.
 
 ## Instalar en el equipo
 
-Ejecutar `release\ValleRead Setup x.y.z.exe` (con `/S` no pregunta nada). Se instala en `%LOCALAPPDATA%\Programs\valleread`, crea accesos directos y se registra para abrir `.md` y `.txt`. La app debe estar cerrada al actualizar.
+Ejecutar `release\ValleRead-Setup-x.y.z.exe` (con `/S` no pregunta nada). Se instala en `%LOCALAPPDATA%\Programs\valleread`, crea accesos directos y se registra para abrir `.md` y `.txt`. La app debe estar cerrada al actualizar.
 
 ## Probar sin intervención
 
@@ -27,6 +27,14 @@ node_modules\electron\dist\electron.exe .
 ```
 
 Abre la carpeta, toma capturas (edición, vista híbrida, lectura, lectura seguida, tema oscuro, búsqueda, cambio externo, abrir rápido) y escribe `resultado.json` con las comprobaciones de recarga externa, guardado automático y copias. Usa su propia carpeta de datos dentro de la de salida. **Modifica el primer documento de la carpeta** (le añade líneas), así que úsalo con una copia. Ver `runTest` en `src/main/main.js`.
+
+## Versiones nuevas
+
+`src/main/updater.js` pregunta a la API pública de GitHub (`releases/latest` de `jvallecillos-arbitrade/valleread`, con User-Agent `ValleRead/<versión>` y nada más) si hay una versión más nueva. La app instalada lo mira un minuto después de abrir y luego cada hora si han pasado 20 h (`updateAuto`, `updateLastCheck` en `settings.json`) y enseña la barra `#update-bar`. «Instalar» descarga el instalador a `%TEMP%\ValleRead actualización` (solo de github.com o *.githubusercontent.com; comprueba tamaño y cabecera MZ), cierra ValleRead como siempre (guardando) y al salir lanza el instalador con `--updated /S --force-run`, que instala sin preguntar y vuelve a abrirla. La primera vez que se abre una versión nueva se enseñan sus novedades (`lastVersion`, `updateFrom`).
+
+**Cada versión publicada** sube `version` en `package.json`, lleva su entrada arriba en `src/renderer/changelog.js` y se publica en GitHub con la etiqueta `vX.Y.Z` y `release\ValleRead-Setup-X.Y.Z.exe` adjunto (las notas con líneas `- …` salen en la ventana Acerca de).
+
+`VALLEREAD_TEST_UPDATE=<carpeta>` consulta GitHub, descarga el instalador sin instalarlo, captura la ventana Acerca de y el aviso con una versión ficticia y escribe `actualizacion.json`.
 
 ## Estructura
 

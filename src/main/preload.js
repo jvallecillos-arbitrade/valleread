@@ -34,8 +34,10 @@ contextBridge.exposeInMainWorld('api', {
   showItem: p => inv('shell:showItem', p),
   pathForFile: f => { try { return webUtils.getPathForFile(f); } catch (e) { return null; } },
   initialFile: () => inv('app:initialFile'),
+  version: () => inv('app:version'),
+  update: { check: () => inv('update:check'), install: () => inv('update:install') },
   on: (ch, fn) => {
-    const allowed = ['fs:changed', 'app:open-path', 'app:before-close'];
+    const allowed = ['fs:changed', 'app:open-path', 'app:before-close', 'update:available', 'update:progress'];
     if (allowed.includes(ch)) ipcRenderer.on(ch, (e, data) => fn(data));
   },
   canClose: () => ipcRenderer.send('app:can-close'),
