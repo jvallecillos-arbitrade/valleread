@@ -2,6 +2,13 @@
 // además de subir "version" en package.json.
 export const CHANGELOG = [
   {
+    version: '1.1.1', date: '4 de diciembre de 2026', title: 'Lector predeterminado de Markdown',
+    items: [
+      'ValleRead aparece en Configuración › Aplicaciones predeterminadas y en «Abrir con» para los .md y .txt, y se puede elegir como programa para abrirlos siempre.',
+      'Los .txt siguen abriéndose con el programa que tuvieras (la 1.1.0 se ponía delante del Bloc de notas).'
+    ]
+  },
+  {
     version: '1.1.0', date: '2 de diciembre de 2026', title: 'Avisos de versiones nuevas',
     items: [
       'ValleRead mira una vez al día si hay una versión nueva y lo avisa arriba, con un botón para instalarla sin ir a la web.',

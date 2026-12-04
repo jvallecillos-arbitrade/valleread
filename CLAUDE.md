@@ -18,6 +18,8 @@ Con `VALLEREAD_DEV=1`, Ctrl+Mayús+I abre las herramientas de desarrollo.
 
 Ejecutar `release\ValleRead-Setup-x.y.z.exe` (con `/S` no pregunta nada). Se instala en `%LOCALAPPDATA%\Programs\valleread`, crea accesos directos y se registra para abrir `.md` y `.txt`. La app debe estar cerrada al actualizar.
 
+El registro en Windows lo hace `build/installer.nsh` (`customInstall` / `customUnInstall`), no `fileAssociations` de electron-builder, que solo ponía un ProgId genérico («Markdown») y no hacía salir la app en Aplicaciones predeterminadas ni en «Abrir con». Registra `ValleRead.Markdown` y `ValleRead.Texto` en `OpenWithProgids`, `Applications\ValleRead.exe`, `Software\ValleRead\Capabilities` y `RegisteredApplications`. Solo pone ValleRead como programa de los `.md` si no tenían ninguno; el predeterminado de verdad (UserChoice) lo elige el usuario. Los `.txt` no se tocan (y se limpia lo que dejaba la 1.1.0, que tapaba el Bloc de notas). Al actualizar, el desinstalador de la versión anterior se ejecuta antes que `customInstall`.
+
 ## Probar sin intervención
 
 ```

@@ -1,7 +1,7 @@
 {
   "name": "valleread",
   "productName": "ValleRead",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Leer, escribir y organizar documentos Markdown y de texto",
   "main": "src/main/main.js",
   "private": true,
@@ -32,12 +32,9 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "ValleRead",
-      "deleteAppDataOnUninstall": false
-    },
-    "fileAssociations": [
-      { "ext": ["md", "markdown", "mdown", "mkd"], "name": "Markdown", "description": "Documento Markdown", "role": "Editor" },
-      { "ext": ["txt"], "name": "Texto", "description": "Documento de texto", "role": "Editor" }
-    ]
+      "deleteAppDataOnUninstall": false,
+      "include": "build/installer.nsh"
+    }
   },
   "devDependencies": {
     "electron": "^35.0.0",
