@@ -10,6 +10,7 @@
 
 !define VR_CAPS "Software\ValleRead\Capabilities"
 !define VR_APP "Software\Classes\Applications\ValleRead.exe"
+!define VR_MUI "Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache"
 
 !macro VrProgId PROGID DESC
   WriteRegStr HKCU "Software\Classes\${PROGID}" "" "${DESC}"
@@ -81,6 +82,11 @@
   !insertmacro VrExt ".mdown" "ValleRead.Markdown" 1
   !insertmacro VrExt ".mkd" "ValleRead.Markdown" 1
   !insertmacro VrExt ".txt" "ValleRead.Texto" 0
+
+  ; Windows guarda el nombre y el fabricante del exe la primera vez que lo ve; hasta la 1.1.1 eran la
+  ; descripción larga y «GitHub, Inc.» (de Electron). Se borran para que los vuelva a leer del exe.
+  DeleteRegValue HKCU "${VR_MUI}" "$INSTDIR\ValleRead.exe.FriendlyAppName"
+  DeleteRegValue HKCU "${VR_MUI}" "$INSTDIR\ValleRead.exe.ApplicationCompany"
 
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend

@@ -1,8 +1,9 @@
 {
   "name": "valleread",
   "productName": "ValleRead",
-  "version": "1.1.1",
-  "description": "Leer, escribir y organizar documentos Markdown y de texto",
+  "version": "1.1.2",
+  "description": "ValleRead",
+  "author": "ValleRead",
   "main": "src/main/main.js",
   "private": true,
   "scripts": {

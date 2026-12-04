@@ -2,6 +2,12 @@
 // además de subir "version" en package.json.
 export const CHANGELOG = [
   {
+    version: '1.1.2', date: '4 de diciembre de 2026', title: 'Nombre en «Abrir con»',
+    items: [
+      'En «Abrir con» y en Aplicaciones predeterminadas sale como «ValleRead» en lugar de su descripción.'
+    ]
+  },
+  {
     version: '1.1.1', date: '4 de diciembre de 2026', title: 'Lector predeterminado de Markdown',
     items: [
       'ValleRead aparece en Configuración › Aplicaciones predeterminadas y en «Abrir con» para los .md y .txt, y se puede elegir como programa para abrirlos siempre.',
