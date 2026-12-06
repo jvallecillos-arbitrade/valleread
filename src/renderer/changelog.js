@@ -2,6 +2,12 @@
 // además de subir "version" en package.json.
 export const CHANGELOG = [
   {
+    version: '1.3.1', date: '6 de diciembre de 2026', title: 'Selección sobre resaltados',
+    items: [
+      'Al seleccionar texto resaltado en color, la selección ya se ve (antes el color del resaltado la tapaba).'
+    ]
+  },
+  {
     version: '1.3.0', date: '6 de diciembre de 2026', title: 'Barra de formato',
     items: [
       'Encima del documento, al editar, hay una barra para dar formato sin ver el código: estilo del párrafo (texto normal o título), negrita, cursiva, tachado, resaltado en colores, listas con viñetas, numeradas y de tareas, cita, enlace y quitar formato.',

@@ -563,7 +563,9 @@ async function runTest() {
     log.marksShownWithToggle = await ask(`__vr.ed.view.contentDOM.innerText.includes('<mark class="rojo">')`);
     await shot('18-ver-marcas.png');
     await js(`__fb('marks')`); await wait(300);
-    await js(`await __vr.saveSettings({ theme: 'dark' }); await __vr.applyTheme()`); await js(put('negrita', 3)); await wait(500); await shot('19-barra-oscuro.png');
+    await js(put('otra](', -14, 75)); await wait(300); await shot('21-seleccion-resaltado.png');
+    await js(`await __vr.saveSettings({ theme: 'dark' }); await __vr.applyTheme()`); await wait(500); await shot('22-seleccion-resaltado-oscuro.png');
+    await js(put('negrita', 3)); await wait(500); await shot('19-barra-oscuro.png');
     await js(`await __vr.saveSettings({ theme: 'light' }); await __vr.applyTheme()`);
     await js(`__vr.setMode('read')`); await wait(600); await shot('20-formato-leer.png');
     log.barHiddenInRead = await ask(`document.getElementById('format-bar').hidden`);

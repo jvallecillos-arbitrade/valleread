@@ -188,7 +188,12 @@ body.focus #format-bar { display: none; }
 #editor .is-code .cm-content { max-width: none; margin: 0; }
 #editor .cm-line { padding: 0; }
 #editor .cm-cursor { border-left: 2px solid var(--accent); }
-#editor .cm-selectionBackground, #editor .cm-focused .cm-selectionBackground { background: var(--accent-soft) !important; }
+/* la selección se pinta por encima del texto y se mezcla (multiplicar en claro, trama en oscuro): debajo
+   la taparían los resaltados de colores */
+#editor .cm-selectionLayer { z-index: 1 !important; pointer-events: none; mix-blend-mode: multiply; }
+:root[data-theme="dark"] #editor .cm-selectionLayer { mix-blend-mode: screen; }
+#editor .cm-selectionBackground, #editor .cm-focused .cm-selectionBackground { background: #c9ddf5 !important; }
+:root[data-theme="dark"] #editor .cm-selectionBackground, :root[data-theme="dark"] #editor .cm-focused .cm-selectionBackground { background: #1f4a6e !important; }
 #editor .cm-selectionMatch { background: color-mix(in srgb, var(--mark) 60%, transparent); }
 #editor .cm-gutters { display: none; }
 
