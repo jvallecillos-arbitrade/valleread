@@ -1,6 +1,7 @@
 // Interfaz de ValleRead
 import { EditorView } from '@codemirror/view';
-import { createEditor, replaceKeepingCursor, headingsOf, hooks, isMarkdown, isProse } from './editor.js';
+import { createEditor, replaceKeepingCursor, headingsOf, hooks, isMarkdown, isProse, highlightSelection } from './editor.js';
+import { COLOR_IDS } from './highlight.js';
 import { renderMarkdown, renderPlain, countWords, formatNumber } from './markdown.js';
 import { icon } from './icons.js';
 import { CHANGELOG } from './changelog.js';
@@ -349,6 +350,7 @@ function activate(tab) {
     if (tab.conflict) showConflict(tab);
   }
   render();
+  sendEditorInfo();
   if (tab && tab.kind === 'doc' && S.mode === 'edit') setTimeout(() => ed.view.focus(), 0);
 }
 
@@ -535,6 +537,23 @@ function renderTabs() {
 }
 
 // ---------- modos ----------
+// ---------- resaltado ----------
+// Ctrl+Mayús+H resalta con el último color elegido en el menú del clic derecho (al principio, amarillo)
+hooks.highlightColor = () => COLOR_IDS.includes(S.settings.highlightColor) ? S.settings.highlightColor : 'amarillo';
+
+function sendEditorInfo() {
+  const t = S.active;
+  api.editorInfo({ markdown: !!(t && t.kind === 'doc' && isMarkdown(t.path)), color: hooks.highlightColor() });
+}
+
+function onHighlightMenu(color) {
+  const t = S.active;
+  if (!t || t.kind !== 'doc' || !isMarkdown(t.path) || S.mode !== 'edit') return;
+  if (color && color !== hooks.highlightColor()) { saveSettings({ highlightColor: color }); sendEditorInfo(); }
+  highlightSelection(ed.view, color, false);
+  ed.view.focus();
+}
+
 function setMode(m) {
   S.mode = m;
   render();
@@ -1010,7 +1029,7 @@ function showHelp() {
       ['Ctrl+N', 'Nuevo documento'], ['Ctrl+S', 'Guardar ahora (se guarda solo)'], ['Ctrl+W', 'Cerrar pestaña'],
       ['Ctrl+Tab', 'Siguiente pestaña'], ['Ctrl+E', 'Alternar Editar / Leer'], ['Ctrl+Mayús+F', 'Buscar y reemplazar en la carpeta'],
       ['Ctrl+F', 'Buscar y reemplazar en el documento'], ['Ctrl+Mayús+E', 'Mostrar u ocultar el esquema'], ['F11', 'Modo foco'],
-      ['Ctrl+B / Ctrl+I', 'Negrita / cursiva'], ['Ctrl+K', 'Enlace'], ['Ctrl+1, 2, 3 / Ctrl+0', 'Título de nivel 1, 2, 3 / quitar título'],
+      ['Ctrl+B / Ctrl+I', 'Negrita / cursiva'], ['Ctrl+Mayús+H', 'Resaltar la selección o la línea (otra vez: quitarlo). Los colores, con el clic derecho › Resaltar'], ['Ctrl+K', 'Enlace'], ['Ctrl+1, 2, 3 / Ctrl+0', 'Título de nivel 1, 2, 3 / quitar título'],
       ['[[', 'Enlace a otro documento (con sugerencias)'], ['Ctrl+clic', 'Abrir un enlace mientras editas'], ['F2', 'Cambiar nombre del documento']
     ].map(r => '<tr><td><kbd>' + r[0] + '</kbd></td><td>' + r[1] + '</td></tr>').join('') + '</table>',
     buttons: [{ label: 'Cerrar', primary: true, action: c => c() }]
@@ -1232,6 +1251,7 @@ async function init() {
   api.on('update:progress', p => { if (onUpdateProgress) onUpdateProgress(p); });
   appVersion = await api.version();
   api.on('app:open-path', p => openPath(p));
+  api.on('edit:highlight', onHighlightMenu);
   api.on('app:before-close', async () => {
     try { await saveAll(); persistTabs(); await api.settings.set({ openTabs: S.settings.openTabs, activeTab: S.settings.activeTab }); } catch (e) { /* cerrar igualmente */ }
     api.canClose();

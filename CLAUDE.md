@@ -45,6 +45,7 @@ Abre la carpeta, toma capturas (edición, vista híbrida, lectura, lectura segui
 - `src/renderer/app.js`: interfaz: índice de carpetas, pestañas, guardado automático (800 ms), cambios externos (recarga si no hay cambios sin guardar; si los hay, aviso para elegir), modo Leer, «Leer seguido» de una carpeta, esquema, recuentos y objetivo diario, búsqueda en carpeta, abrir rápido (Ctrl+P), versiones, ajustes.
 - `src/renderer/editor.js`: CodeMirror con edición híbrida (oculta las marcas Markdown fuera de la línea del cursor, imágenes, casillas, viñetas, enlaces `[[ ]]` con autocompletado).
 - `src/renderer/markdown.js`: render de lectura con markdown-it y recuento de palabras.
+- `src/renderer/highlight.js`: resaltado en colores para revisar. Amarillo es `==texto==` y el resto `<mark class="verde|azul|rojo|morado">texto</mark>` (otros programas lo enseñan al menos como resaltado). Un resaltado no pasa de una línea. `findHighlights` lo usan el editor (decoraciones que ocultan las marcas fuera de la línea del cursor) y `highlight` (Ctrl+Mayús+H con el último color, `highlightColor` en los ajustes; el menú del clic derecho › Resaltar lo pone `main.js` cuando la interfaz le dice con `editor:info` que hay un Markdown abierto). La lectura admite solo esa etiqueta `<mark>`, no HTML en general (`html: false`).
 - `src/renderer/styles.css`: temas claro y oscuro (acento azul compartido con ValleView), letra Literata para leer.
 - `tools/MakeIcon.cs`: genera `assets/icon.ico` con el csc de .NET Framework.
 

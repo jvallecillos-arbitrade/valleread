@@ -1,6 +1,6 @@
 'use strict';
 // Proceso principal de ValleRead: ventana, acceso a archivos, vigilancia de cambios y copias de seguridad.
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, nativeTheme, session } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, nativeImage, nativeTheme, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -227,6 +227,10 @@ function createWindow() {
       items.push({ label: 'Añadir al diccionario', click: () => win.webContents.session.addWordToSpellCheckerDictionary(p.misspelledWord) });
       items.push({ type: 'separator' });
     }
+    if (p.isEditable && p.formControlType === 'none' && editorInfo.markdown) {
+      items.push({ label: 'Resaltar', submenu: highlightMenu() });
+      items.push({ type: 'separator' });
+    }
     if (p.isEditable) {
       items.push({ label: 'Cortar', role: 'cut', enabled: p.editFlags.canCut });
       items.push({ label: 'Copiar', role: 'copy', enabled: p.editFlags.canCopy });
@@ -260,6 +264,39 @@ function createWindow() {
     closing = true;
     win.close();
   });
+}
+
+// ---------- resaltado (menú del clic derecho) ----------
+let editorInfo = { markdown: false, color: 'amarillo' };
+ipcMain.on('editor:info', (e, info) => { editorInfo = Object.assign(editorInfo, info); });
+
+const HL_COLORS = [
+  ['amarillo', 'Amarillo', [0xff, 0xe0, 0x4d]], ['verde', 'Verde', [0x6c, 0xc9, 0x5a]], ['azul', 'Azul', [0x5a, 0x9c, 0xf0]],
+  ['rojo', 'Rojo', [0xef, 0x6b, 0x60]], ['morado', 'Morado', [0xa9, 0x7b, 0xe8]]
+];
+const swatches = {};
+function swatch(rgb) {
+  const key = rgb.join(',');
+  if (swatches[key]) return swatches[key];
+  const n = 16, buf = Buffer.alloc(n * n * 4);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const i = (y * n + x) * 4;
+    const inside = x >= 2 && x < 14 && y >= 2 && y < 14;
+    const edge = inside && (x === 2 || x === 13 || y === 2 || y === 13);
+    const c = edge ? rgb.map(v => Math.round(v * 0.7)) : rgb;
+    buf[i] = c[2]; buf[i + 1] = c[1]; buf[i + 2] = c[0]; buf[i + 3] = inside ? 255 : 0;   // BGRA
+  }
+  return (swatches[key] = nativeImage.createFromBitmap(buf, { width: n, height: n }));
+}
+function highlightMenu() {
+  const send = c => { if (win && !win.isDestroyed()) win.webContents.send('edit:highlight', c); };
+  const items = HL_COLORS.map(([id, label, rgb]) => ({
+    label, icon: swatch(rgb), click: () => send(id),
+    accelerator: id === editorInfo.color ? 'CmdOrCtrl+Shift+H' : undefined, registerAccelerator: false
+  }));
+  items.push({ type: 'separator' });
+  items.push({ label: 'Quitar resaltado', click: () => send(null) });
+  return items;
 }
 
 // ---------- IPC ----------
@@ -381,7 +418,7 @@ function autoUpdates() {
 }
 
 function countWords(text) {
-  const clean = text.replace(/```[\s\S]*?```/g, ' ').replace(/[#>*_`~\[\]()!|-]+/g, ' ');
+  const clean = text.replace(/```[\s\S]*?```/g, ' ').replace(/<\/?mark[^>]*>/g, '').replace(/[#>*_`~\[\]()!|-]+/g, ' ');
   const m = clean.match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu);
   return m ? m.length : 0;
 }
@@ -458,6 +495,34 @@ async function runTest() {
     await js(`__vr.saveSettings({ theme: 'light' }).then(() => __vr.applyTheme())`);
     await js(`__vr.quickOpen()`); await wait(500); await shot('8-abrir-rapido.png');
     log.versions = fs.existsSync(path.join(TEST, 'datos', 'versiones'));
+
+    // resaltado: documento con los cinco colores, Ctrl+Mayús+H y el menú del clic derecho
+    await js(`document.querySelector('.modal-back') && document.querySelector('.modal-back').remove()`);
+    const rev = path.join(folder, 'Revisión.md');
+    fs.writeFileSync(rev, '# Revisión\n\nEsta frase está ==pendiente de revisar== y esta otra <mark class="verde">ya está bien</mark>.\n\n' +
+      '<mark class="azul">Una nota para el autor.</mark> Hay que <mark class="rojo">corregir esta parte</mark> y <mark class="morado">pensar esta</mark>.\n\n' +
+      'Línea para resaltar con el atajo.\n\nLínea para resaltar con el menú.\n\n`==esto es código==` y a == b sin resaltar.\n', 'utf8');
+    await js(`await __vr.openDoc(${JSON.stringify(rev)})`); await wait(800);
+    await js(`document.activeElement.blur()`); await wait(300); await shot('9-resaltado-editar.png');
+    const lineStart = t => `(() => { const v = __vr.ed.view; const i = v.state.doc.toString().indexOf(${JSON.stringify(t)}); v.focus(); v.dispatch({ selection: { anchor: i + 3 } }); })()`;
+    await js(lineStart('Línea para resaltar con el atajo'));
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'H', modifiers: ['control', 'shift'] });
+    win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'H', modifiers: ['control', 'shift'] });
+    await wait(300);
+    await js(lineStart('Línea para resaltar con el menú'));
+    win.webContents.send('edit:highlight', 'verde'); await wait(300);
+    log.highlightShortcut = await ask(`__vr.ed.view.state.doc.toString().includes('==Línea para resaltar con el atajo.==')`);
+    log.highlightMenu = await ask(`__vr.ed.view.state.doc.toString().includes('<mark class="verde">Línea para resaltar con el menú.</mark>')`);
+    log.highlightColorSaved = await ask(`__vr.S.settings.highlightColor`);
+    await shot('10-resaltado-cursor.png');
+    await js(`__vr.setMode('read')`); await wait(700); await shot('11-resaltado-leer.png');
+    log.readerMarks = await ask(`document.querySelectorAll('#reader mark.hl').length`);
+    await js(`await __vr.saveSettings({ theme: 'dark' }); await __vr.applyTheme()`); await wait(500); await shot('12-resaltado-leer-oscuro.png');
+    await js(`__vr.setMode('edit'); document.activeElement.blur()`); await wait(500); await shot('13-resaltado-editar-oscuro.png');
+    await js(`await __vr.saveSettings({ theme: 'light' }); await __vr.applyTheme()`);
+    await wait(1500);
+    try { const m = Menu.buildFromTemplate(highlightMenu()); log.highlightMenuItems = m.items.map(i => i.label).join(', ') + ' / iconos: ' + m.items.filter(i => i.icon && !i.icon.isEmpty()).length; } catch (er) { log.highlightMenuItems = String(er); }
+    log.highlightSavedToFile = fs.readFileSync(rev, 'utf8').includes('<mark class="verde">Línea para resaltar con el menú.</mark>');
   } catch (e) { log.error = String(e && e.stack || e); }
   fs.writeFileSync(path.join(out, 'resultado.json'), JSON.stringify(log, null, 2));
   app.exit(0);

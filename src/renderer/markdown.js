@@ -2,6 +2,7 @@
 import MarkdownIt from 'markdown-it';
 import taskLists from 'markdown-it-task-lists';
 import { resolveSrc } from './editor.js';
+import { COLOR_IDS } from './highlight.js';
 
 const md = new MarkdownIt({ html: false, linkify: true, typographer: false, breaks: false }).use(taskLists, { enabled: false });
 
@@ -25,6 +26,47 @@ md.renderer.rules.wikilink = (tokens, idx) => {
   const m = tokens[idx].meta;
   return '<a class="wikilink" href="#" data-wiki="' + md.utils.escapeHtml(m.target) + '">' + md.utils.escapeHtml(m.label) + '</a>';
 };
+
+// resaltados: ==texto== (amarillo) y <mark class="color">texto</mark>. Solo se admite esa etiqueta, no HTML
+// en general, y sin pasar de línea, igual que en el editor.
+const TAG_OPEN = new RegExp('^<mark(?: class="(' + COLOR_IDS.join('|') + ')")?>');
+function pushMark(state, start, end, color, after) {
+  const open = state.push('hl_open', 'mark', 1);
+  open.meta = { color };
+  const max = state.posMax;
+  state.pos = start; state.posMax = end;
+  state.md.inline.tokenize(state);
+  state.posMax = max;
+  state.push('hl_close', 'mark', -1);
+  state.pos = after;
+}
+md.inline.ruler.before('emphasis', 'highlight', (state, silent) => {
+  const src = state.src, pos = state.pos;
+  if (src.charCodeAt(pos) === 0x3d && src.charCodeAt(pos + 1) === 0x3d) {
+    if (src.charCodeAt(pos + 2) === 0x3d || pos > 0 && src.charCodeAt(pos - 1) === 0x3d) return false;
+    if (/\s/.test(src[pos + 2] || ' ')) return false;
+    let end = pos + 2;
+    for (;;) {
+      end = src.indexOf('==', end + 1);
+      if (end < 0 || end + 2 > state.posMax || src.slice(pos + 2, end).includes('\n')) return false;
+      if (!/\s/.test(src[end - 1]) && src.charCodeAt(end + 2) !== 0x3d) break;
+    }
+    if (!silent) pushMark(state, pos + 2, end, 'amarillo', end + 2);
+    else state.pos = end + 2;
+    return true;
+  }
+  if (src.charCodeAt(pos) !== 0x3c) return false;
+  const m = TAG_OPEN.exec(src.slice(pos, pos + 30));
+  if (!m) return false;
+  const start = pos + m[0].length;
+  const end = src.indexOf('</mark>', start);
+  if (end <= start || end + 7 > state.posMax || src.slice(start, end).includes('\n')) return false;
+  if (!silent) pushMark(state, start, end, m[1] || 'amarillo', end + 7);
+  else state.pos = end + 7;
+  return true;
+});
+md.renderer.rules.hl_open = (tokens, idx) => '<mark class="hl hl-' + tokens[idx].meta.color + '">';
+md.renderer.rules.hl_close = () => '</mark>';
 
 // los títulos llevan un id para poder saltar desde el esquema
 md.renderer.rules.heading_open = (tokens, idx, opts, env, self) => {
@@ -56,7 +98,7 @@ export function renderPlain(text) {
 }
 
 export function countWords(text) {
-  const clean = text.replace(/```[\s\S]*?```/g, ' ').replace(/[#>*_`~\[\]()!|-]+/g, ' ');
+  const clean = text.replace(/```[\s\S]*?```/g, ' ').replace(/<\/?mark[^>]*>/g, '').replace(/[#>*_`~\[\]()!|-]+/g, ' ');
   const m = clean.match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu);
   return m ? m.length : 0;
 }

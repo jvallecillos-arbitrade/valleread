@@ -2,6 +2,14 @@
 // además de subir "version" en package.json.
 export const CHANGELOG = [
   {
+    version: '1.2.0', date: '6 de diciembre de 2026', title: 'Resaltar en colores',
+    items: [
+      'Para revisar textos: selecciona un trozo y elige un color con el clic derecho › Resaltar (amarillo, verde, azul, rojo o morado). Sin seleccionar nada se resalta la línea entera.',
+      'Ctrl+Mayús+H resalta con el último color elegido; pulsado sobre un resaltado del mismo color, lo quita. «Quitar resaltado» está en el mismo menú.',
+      'Los resaltados se ven al editar y al leer, y se guardan en el propio archivo: el amarillo como ==texto==, que entienden Obsidian, Typora y otros, y los demás colores como <mark class="verde">texto</mark>.'
+    ]
+  },
+  {
     version: '1.1.2', date: '4 de diciembre de 2026', title: 'Nombre en «Abrir con»',
     items: [
       'En «Abrir con» y en Aplicaciones predeterminadas sale como «ValleRead» en lugar de su descripción.'

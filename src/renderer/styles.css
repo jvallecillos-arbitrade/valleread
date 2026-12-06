@@ -16,6 +16,7 @@
   --accent-soft: #dbe9f8;
   --on-accent: #ffffff;
   --mark: #fff1a8;
+  --hl-amarillo: #fff1a8; --hl-verde: #cdeec4; --hl-azul: #cfe3fb; --hl-rojo: #fbcfcb; --hl-morado: #e4d6f8;
   --code-bg: #eceae6;
   --danger: #b4332b;
   --ok: #2d7a46;
@@ -40,6 +41,7 @@
   --accent-soft: #16344a;
   --on-accent: #0a1a24;
   --mark: #5a4a12;
+  --hl-amarillo: #5a4a12; --hl-verde: #1e4a2b; --hl-azul: #1c3b5e; --hl-rojo: #5e2427; --hl-morado: #432f63;
   --code-bg: #24272c;
   --danger: #f08a82;
   --ok: #7fd3a0;
@@ -119,6 +121,15 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .sr-hit .ln { color: var(--muted); min-width: 26px; text-align: right; font-variant-numeric: tabular-nums; }
 .sr-hit .tx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 mark { background: var(--mark); color: inherit; border-radius: 2px; }
+
+/* resaltados de revisión (==texto== y <mark class="color">) */
+.cm-hl, .reader mark.hl { border-radius: 3px; padding: 1px 0; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+#editor .cm-hl-tag, #editor .cm-hl-tag * { color: var(--muted) !important; font-weight: 400; }
+.cm-hl-amarillo, .hl-amarillo { background: var(--hl-amarillo); }
+.cm-hl-verde, .hl-verde { background: var(--hl-verde); }
+.cm-hl-azul, .hl-azul { background: var(--hl-azul); }
+.cm-hl-rojo, .hl-rojo { background: var(--hl-rojo); }
+.cm-hl-morado, .hl-morado { background: var(--hl-morado); }
 
 /* ----- documento ----- */
 #main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }

@@ -37,10 +37,12 @@ contextBridge.exposeInMainWorld('api', {
   version: () => inv('app:version'),
   update: { check: () => inv('update:check'), install: () => inv('update:install') },
   on: (ch, fn) => {
-    const allowed = ['fs:changed', 'app:open-path', 'app:before-close', 'update:available', 'update:progress'];
+    const allowed = ['fs:changed', 'app:open-path', 'app:before-close', 'update:available', 'update:progress', 'edit:highlight'];
     if (allowed.includes(ch)) ipcRenderer.on(ch, (e, data) => fn(data));
   },
   canClose: () => ipcRenderer.send('app:can-close'),
+  // para el menú del clic derecho: si el editor tiene un Markdown y el último color de resaltado
+  editorInfo: info => ipcRenderer.send('editor:info', info),
   path: {
     join: (...a) => path.join(...a),
     dirname: p => path.dirname(p),

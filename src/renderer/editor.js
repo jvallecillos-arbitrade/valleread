@@ -9,11 +9,12 @@ import { syntaxTree, ensureSyntaxTree, HighlightStyle, syntaxHighlighting, inden
 import { searchKeymap, highlightSelectionMatches, search } from '@codemirror/search';
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
 import { tags as t } from '@lezer/highlight';
+import { findHighlights, highlight } from './highlight.js';
 
 const P = window.api.path;
 
 export const docPath = Facet.define({ combine: v => v[0] || null });
-export const hooks = { openLink: null, wikiNames: () => [] };
+export const hooks = { openLink: null, wikiNames: () => [], highlightColor: () => 'amarillo' };
 
 const MD_EXT = ['.md', '.markdown', '.mdown', '.mkd'];
 const PROSE_EXT = MD_EXT.concat(['.txt', '.text', '']);
@@ -212,8 +213,41 @@ function buildDecorations(view) {
       }
       decos.push(Decoration.mark({ class: 'cm-wikilink' }).range(a + 2, b - 2));
     }
+
+    // resaltados ==texto== y <mark class="color">texto</mark>
+    for (let pos = from; pos <= to;) {
+      const line = doc.lineAt(pos);
+      if (line.text.indexOf('==') >= 0 || line.text.indexOf('<mark') >= 0) {
+        for (const h of findHighlights(line.text)) {
+          if (inCode(state, line.from + h.from)) continue;
+          const a = line.from + h.from, b = line.from + h.to;
+          if (isActive(a)) {
+            decos.push(HL_TAG.range(a, line.from + h.innerFrom));
+            decos.push(HL_TAG.range(line.from + h.innerTo, b));
+          } else {
+            decos.push(HIDE.range(a, line.from + h.innerFrom));
+            decos.push(HIDE.range(line.from + h.innerTo, b));
+          }
+          if (h.innerTo > h.innerFrom) decos.push(hlDeco(h.color).range(line.from + h.innerFrom, line.from + h.innerTo));
+        }
+      }
+      pos = line.to + 1;
+    }
   }
   return Decoration.set(decos, true);
+}
+
+function inCode(state, pos) {
+  return /Code|HTMLBlock|Comment/.test(syntaxTree(state).resolveInner(pos, 1).name);
+}
+
+const HL_TAG = Decoration.mark({ class: 'cm-hl-tag' });
+const hlDecos = {};
+const hlDeco = c => hlDecos[c] || (hlDecos[c] = Decoration.mark({ class: 'cm-hl cm-hl-' + c }));
+
+// resaltar con un color; color null = quitar el resaltado. toggle: si ya tiene ese color, se quita
+export function highlightSelection(view, color, toggle) {
+  return highlight(view, color, toggle, pos => inCode(view.state, pos));
 }
 
 const hybrid = ViewPlugin.fromClass(class {
@@ -316,6 +350,7 @@ const mdKeys = keymap.of([
   { key: 'Mod-i', run: wrap('*') },
   { key: 'Mod-k', run: insertLink },
   { key: 'Mod-Shift-x', run: wrap('~~') },
+  { key: 'Mod-Shift-h', run: view => { highlightSelection(view, hooks.highlightColor(), true); return true; } },
   { key: 'Mod-`', run: wrap('`') },
   { key: 'Mod-0', run: setHeading(0) },
   { key: 'Mod-1', run: setHeading(1) },
