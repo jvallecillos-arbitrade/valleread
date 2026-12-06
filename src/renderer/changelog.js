@@ -2,6 +2,13 @@
 // además de subir "version" en package.json.
 export const CHANGELOG = [
   {
+    version: '1.3.2', date: '6 de diciembre de 2026', title: 'Borrar sin que salga el código',
+    items: [
+      'Si borras un trozo que coge el principio o el final de un resaltado, una negrita, una cursiva o un enlace, ya no aparece el código: el formato sigue en lo que queda.',
+      'Si borras todo el texto de un resaltado o de una negrita, se va el formato entero. Si escribes encima de un trozo resaltado, lo nuevo sale resaltado.'
+    ]
+  },
+  {
     version: '1.3.1', date: '6 de diciembre de 2026', title: 'Selección sobre resaltados',
     items: [
       'Al seleccionar texto resaltado en color, la selección ya se ve (antes el color del resaltado la tapaba).'

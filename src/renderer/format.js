@@ -1,7 +1,7 @@
 // Órdenes de formato para la barra de edición: negrita, cursiva, tachado, títulos, listas, cita, enlaces
 // y quitar formato. Trabajan sobre el Markdown con el árbol de sintaxis, para que quien escribe no tenga
 // que ver ni teclear las marcas.
-import { EditorSelection } from '@codemirror/state';
+import { EditorSelection, Transaction } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import { findHighlights } from './highlight.js';
 
@@ -256,6 +256,121 @@ export function setLink(view, text, url) {
   const insert = u ? '[' + t.replace(/([\[\]])/g, '\\$1') + '](' + (/[\s()<>]/.test(u) ? '<' + u.replace(/[<>]/g, '') + '>' : u) + ')' : t;
   view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, scrollIntoView: true, userEvent: 'input.format' });
   return true;
+}
+
+// ---------- borrar sin dejar marcas sueltas ----------
+// Tramos con formato (marca de apertura, texto, marca de cierre) que tocan [a, b]: resaltados, negrita,
+// cursiva, tachado, código, enlaces y [[ ]].
+function spansIn(state, a, b) {
+  const out = [];
+  syntaxTree(state).iterate({ from: Math.max(0, a - 1), to: Math.min(state.doc.length, b + 1), enter: n => {
+    const mk = INLINE_NODES[n.name];
+    if (mk) {
+      const m = n.node.getChildren(mk);
+      if (m.length >= 2) out.push({ from: n.from, innerFrom: m[0].to, innerTo: m[m.length - 1].from, to: n.to });
+    } else if (n.name === 'Link') {
+      const m = n.node.getChildren('LinkMark');
+      if (m.length >= 2 && state.sliceDoc(m[0].from, m[0].to) === '[') out.push({ from: n.from, innerFrom: m[0].to, innerTo: m[1].from, to: n.to });
+    } else if (/^(FencedCode|CodeBlock|HTMLBlock)$/.test(n.name)) return false;
+  } });
+  const la = state.doc.lineAt(a).number, lb = state.doc.lineAt(b).number;
+  for (let i = la; i <= lb; i++) {
+    const line = state.doc.line(i);
+    for (const h of findHighlights(line.text)) {
+      if (!inCode(state, line.from + h.from)) out.push({ from: line.from + h.from, innerFrom: line.from + h.innerFrom, innerTo: line.from + h.innerTo, to: line.from + h.to });
+    }
+    const re = /\[\[([^\[\]\n]+?)\]\]/g;
+    let m;
+    while ((m = re.exec(line.text))) {
+      const f = line.from + m.index;
+      if (!inCode(state, f)) out.push({ from: f, innerFrom: f + 2, innerTo: f + m[0].length - 2, to: f + m[0].length });
+    }
+  }
+  return out;
+}
+
+function mergeIntervals(list) {
+  list.sort((x, y) => x[0] - y[0]);
+  const out = [];
+  for (const [a, b] of list) {
+    if (b <= a) continue;
+    if (out.length && a <= out[out.length - 1][1]) out[out.length - 1][1] = Math.max(out[out.length - 1][1], b);
+    else out.push([a, b]);
+  }
+  return out;
+}
+
+function subtractIntervals(list, cut) {
+  let out = list;
+  for (const [c, d] of cut) {
+    const next = [];
+    for (const [a, b] of out) {
+      if (d <= a || c >= b) { next.push([a, b]); continue; }
+      if (a < c) next.push([a, c]);
+      if (d < b) next.push([d, b]);
+    }
+    out = next;
+  }
+  return out;
+}
+
+// Filtro de las ediciones del usuario en el modo sencillo (las marcas no se ven). Si un borrado coge solo
+// una de las dos marcas de un formato, esa marca se conserva y el formato sigue en lo que queda; si se
+// queda sin texto, se borra entero. Así nunca aparece un «<mark…>» o un «**» suelto.
+export function protectMarks(tr) {
+  if (!tr.docChanged || tr.isUserEvent('input.format') || tr.isUserEvent('delete.format') ||
+      !(tr.isUserEvent('input') || tr.isUserEvent('delete') || tr.isUserEvent('move'))) return tr;
+  const st = tr.startState;
+  let dels = [], keep = [], inserts = [], changed = false, firstA = null, firstIns = null, firstLen = 0;
+  tr.changes.iterChanges((a, b, fromB, toB, ins) => {
+    const text = ins.toString();
+    if (firstA == null) firstA = a;
+    if (a === b) { inserts.push({ at: a, text }); if (firstIns == null && text) { firstIns = a; firstLen = text.length; } return; }
+    let insAt = a;
+    const myKeep = [];
+    dels.push([a, b]);
+    for (const s of spansIn(st, a, b)) {
+      if (s.to <= a || s.from >= b) continue;
+      const ovO = a < s.innerFrom && b > s.from, ovC = a < s.to && b > s.innerTo;
+      if (ovO && ovC) { if (a > s.from || b < s.to) { dels.push([s.from, s.to]); changed = true; } continue; }
+      const innerGone = a <= s.innerFrom && b >= s.innerTo;
+      const insInside = text && a >= s.innerFrom && a <= s.innerTo;
+      if (innerGone && !insInside) { dels.push([s.from, s.to]); changed = true; continue; }
+      // los espacios que quedan junto a la marca conservada van fuera: «==hola ==» o «** hola**» no valen
+      if (ovO) {
+        myKeep.push([s.from, s.innerFrom]);
+        const rest = st.sliceDoc(b, s.innerTo), sp = /^\s*/.exec(rest)[0].length;
+        if (sp && sp < rest.length) { dels.push([b, b + sp]); inserts.push({ at: s.from, text: rest.slice(0, sp) }); }
+      }
+      if (ovC) {
+        myKeep.push([s.innerTo, s.to]);
+        const rest = st.sliceDoc(s.innerFrom, a), sp = /\s*$/.exec(rest)[0].length;
+        if (!text && sp && sp < rest.length) { dels.push([a - sp, a]); inserts.push({ at: s.to, text: rest.slice(rest.length - sp) }); }
+      }
+    }
+    if (myKeep.length) changed = true;
+    for (const k of myKeep) if (insAt > k[0] && insAt < k[1]) insAt = k[0];
+    keep.push(...myKeep);
+    inserts.push({ at: insAt, text });
+    if (firstIns == null && text) { firstIns = insAt; firstLen = text.length; }
+  });
+  if (!changed) return tr;
+  const pieces = subtractIntervals(mergeIntervals(dels), keep);
+  const changes = pieces.map(([a, b]) => ({ from: a, to: b, insert: '' }));
+  for (const i of inserts) {
+    if (!i.text) continue;
+    const inside = pieces.find(([a, b]) => i.at > a && i.at < b);
+    const at = inside ? inside[0] : i.at;
+    const p = changes.find(c => c.from === at && c.to > c.from) || changes.find(c => c.to === at && c.to > c.from);
+    if (p) p.insert += i.text;
+    else changes.push({ from: at, insert: i.text });
+  }
+  changes.sort((x, y) => x.from - y.from);
+  const cs = st.changes(changes);
+  let selection;
+  if (st.selection.ranges.length === 1) selection = EditorSelection.cursor(firstIns != null ? cs.mapPos(firstIns, -1) + firstLen : cs.mapPos(firstA, -1));
+  else selection = st.selection.map(cs, 1);
+  return { changes: cs, selection, effects: tr.effects, scrollIntoView: tr.scrollIntoView, annotations: Transaction.userEvent.of(tr.annotation(Transaction.userEvent)) };
 }
 
 // ---------- estado para la barra ----------

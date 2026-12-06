@@ -128,6 +128,6 @@ export function highlight(view, color, toggle, inCode) {
   if (!changes.length) return false;
   const cs = state.changes(changes);
   const ranges = state.selection.ranges.map((r, i) => sels[i] || EditorSelection.range(cs.mapPos(r.anchor, 1), cs.mapPos(r.head, 1)));
-  view.dispatch({ changes: cs, selection: EditorSelection.create(ranges, state.selection.mainIndex), scrollIntoView: true, userEvent: 'input' });
+  view.dispatch({ changes: cs, selection: EditorSelection.create(ranges, state.selection.mainIndex), scrollIntoView: true, userEvent: 'input.format' });
   return true;
 }

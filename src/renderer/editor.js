@@ -11,7 +11,7 @@ import { searchKeymap, highlightSelectionMatches, search } from '@codemirror/sea
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
 import { tags as t } from '@lezer/highlight';
 import { findHighlights, highlight } from './highlight.js';
-import { toggleInline, setBlock, backspaceBlock, blockPrefixLen, inCode } from './format.js';
+import { toggleInline, setBlock, backspaceBlock, blockPrefixLen, inCode, protectMarks } from './format.js';
 
 const P = window.api.path;
 
@@ -283,6 +283,9 @@ const snapPrefix = EditorState.transactionFilter.of(tr => {
   return changed ? [tr, { selection: EditorSelection.create(ranges, sel.mainIndex), sequential: true }] : tr;
 });
 
+// Borrar un trozo que coge solo el principio o el final de un formato no deja la otra marca a la vista
+const keepMarks = EditorState.transactionFilter.of(tr => hooks.showMarks() ? tr : protectMarks(tr));
+
 // Borrar junto a una marca oculta borra la letra de al lado, no la marca (que dejaría el resto a la vista).
 // Si el formato se queda vacío, se quita entero.
 function hiddenAt(view, pos, forward) {
@@ -418,7 +421,7 @@ export function createEditor(parent, callbacks) {
       highlightSelectionMatches(),
       phrases,
       language.of(md ? markdown({ base: markdownLanguage, codeLanguages: languages }) : []),
-      md ? [hybrid, atomic, snapPrefix, simpleKeys, syntaxHighlighting(mdHighlight), autocompletion({ override: [wikiComplete], icons: false }), mdKeys, linkClicks] : [syntaxHighlighting(mdHighlight), bracketMatching(), closeBrackets()],
+      md ? [hybrid, atomic, snapPrefix, keepMarks, simpleKeys, syntaxHighlighting(mdHighlight), autocompletion({ override: [wikiComplete], icons: false }), mdKeys, linkClicks] : [syntaxHighlighting(mdHighlight), bracketMatching(), closeBrackets()],
       keymap.of([].concat(md ? [] : closeBracketsKeymap, defaultKeymap, searchKeymap, historyKeymap, completionKeymap, [indentWithTab])),
       EditorView.contentAttributes.of({ spellcheck: prose ? 'true' : 'false', lang: 'es', autocorrect: 'on' }),
       EditorView.editorAttributes.of({ class: md ? 'is-md' : prose ? 'is-prose' : 'is-code' }),

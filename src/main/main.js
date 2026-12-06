@@ -569,7 +569,16 @@ async function runTest() {
     await js(`await __vr.saveSettings({ theme: 'light' }); await __vr.applyTheme()`);
     await js(`__vr.setMode('read')`); await wait(600); await shot('20-formato-leer.png');
     log.barHiddenInRead = await ask(`document.getElementById('format-bar').hidden`);
-    await js(`__vr.setMode('edit')`);
+    await js(`__vr.setMode('edit')`); await wait(300);
+    // borrar un trozo que sale de un resaltado (o entra en él) no deja marcas a la vista
+    await js(put('rojo</mark>', -1, 14)); await key('Backspace');
+    log.deleteOutOfHighlight = await ask(`${doc()}.includes('<mark class="rojo">resaltado</mark> ==amarillo==')`);
+    await js(put('</mark> ==amarillo', 7, 6)); await key('Backspace');
+    log.deleteIntoHighlight = await ask(`${doc()}.includes('</mark>==rillo==.')`);
+    await js(put('rillo==', 0, 5)); await key('Backspace');
+    log.deleteWholeHighlight = await ask(`!${doc()}.includes('==')`);
+    log.noMarksVisible = await ask(`!__vr.ed.view.contentDOM.innerText.includes('<mark') && !__vr.ed.view.contentDOM.innerText.includes('==') && !__vr.ed.view.contentDOM.innerText.includes('</')`);
+    await shot('23-borrar-resaltado.png');
     await wait(1500);
     log.formatSaved = fs.readFileSync(fmtDoc, 'utf8');
   } catch (e) { log.error = String(e && e.stack || e); }
