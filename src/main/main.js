@@ -523,6 +523,53 @@ async function runTest() {
     await wait(1500);
     try { const m = Menu.buildFromTemplate(highlightMenu()); log.highlightMenuItems = m.items.map(i => i.label).join(', ') + ' / iconos: ' + m.items.filter(i => i.icon && !i.icon.isEmpty()).length; } catch (er) { log.highlightMenuItems = String(er); }
     log.highlightSavedToFile = fs.readFileSync(rev, 'utf8').includes('<mark class="verde">Línea para resaltar con el menú.</mark>');
+
+    // barra de formato y modo sencillo (las marcas no se ven ni en la línea del cursor)
+    const fmtDoc = path.join(folder, 'Formato.md');
+    fs.writeFileSync(fmtDoc, '# Formato\n\nUna frase para poner en negrita y otra con <mark class="rojo">resaltado rojo</mark> y ==amarillo==.\n\n' +
+      'Línea para título.\n\nPrimera de lista\nSegunda de lista\n\nTexto con **negrita** al final\n', 'utf8');
+    await js(`await __vr.saveSettings({ showMarks: false }); await __vr.openDoc(${JSON.stringify(fmtDoc)})`); await wait(800);
+    await js(`window.__fb = act => { const b = document.querySelector('#format-bar [data-act="' + act + '"]'); b.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); b.click(); }`);
+    const doc = () => `__vr.ed.view.state.doc.toString()`;
+    const put = (t, off, len) => `(() => { const v = __vr.ed.view; const i = v.state.doc.toString().indexOf(${JSON.stringify(t)}); v.focus(); v.dispatch({ selection: { anchor: i + ${off || 0}, head: i + ${(off || 0) + (len || 0)} } }); })()`;
+    const key = async k => { win.webContents.sendInputEvent({ type: 'keyDown', keyCode: k }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: k }); await wait(250); };
+    await js(put('resaltado rojo', 4)); await wait(400);
+    log.marksHiddenOnActiveLine = await ask(`!__vr.ed.view.contentDOM.innerText.includes('<mark') && !__vr.ed.view.contentDOM.innerText.includes('==')`);
+    log.barShowsHighlight = await ask(`document.querySelector('#format-bar [data-act="hl"]').classList.contains('on')`);
+    await shot('14-barra-cursor.png');
+    await js(put('negrita y', 0, 7)); await js(`__fb('strong')`); await wait(200);
+    log.barBold = await ask(`${doc()}.includes('poner en **negrita** y')`);
+    log.barBoldActive = await ask(`document.querySelector('#format-bar [data-act="strong"]').classList.contains('on')`);
+    await js(put('Línea para título', 3)); await js(`__fb('block')`); await wait(300); await shot('15-menu-titulos.png');
+    await js(`document.querySelectorAll('.fb-menu .ctx-item')[2].click()`); await wait(200);
+    log.barHeading = await ask(`${doc()}.includes('## Línea para título.')`);
+    log.barBlockLabel = await ask(`document.querySelector('.fb-block-label').textContent`);
+    await js(put('Primera de lista', 0, 33)); await js(`__fb('ul')`); await wait(200);
+    log.barList = await ask(`${doc()}.includes('- Primera de lista\\n- Segunda de lista')`);
+    await js(put('Formato', 0)); await js(`(() => { const v = __vr.ed.view; v.dispatch({ selection: { anchor: 0 } }); })()`);
+    log.snapPrefix = await ask(`__vr.ed.view.state.selection.main.head === 2`);
+    await js(put('Línea para título', 0)); await key('Backspace');
+    log.backspaceHeading = await ask(`${doc()}.includes('\\nLínea para título.') && !${doc()}.includes('## Línea')`);
+    await js(put('** al final', 2)); await key('Backspace');
+    log.backspaceBold = await ask(`${doc()}.includes('Texto con **negrit** al final')`);
+    await js(put('frase para', 0, 5)); await js(`__fb('hlMenu')`); await wait(300); await shot('16-colores.png');
+    await js(`document.querySelectorAll('.fb-menu .ctx-item')[2].click()`); await wait(200);
+    log.barHighlight = await ask(`${doc()}.includes('<mark class="azul">frase</mark>')`);
+    await js(put('otra con', 0, 4)); await js(`__fb('link')`); await wait(300);
+    await js(`document.getElementById('lk-url').value = 'https://ejemplo.es'`); await shot('17-enlace.png');
+    await js(`document.querySelector('.modal .primary-btn').click()`); await wait(300);
+    log.barLink = await ask(`${doc()}.includes('[otra](https://ejemplo.es)')`);
+    await js(put('resaltado rojo', 4)); await js(`__fb('marks')`); await wait(400);
+    log.marksShownWithToggle = await ask(`__vr.ed.view.contentDOM.innerText.includes('<mark class="rojo">')`);
+    await shot('18-ver-marcas.png');
+    await js(`__fb('marks')`); await wait(300);
+    await js(`await __vr.saveSettings({ theme: 'dark' }); await __vr.applyTheme()`); await js(put('negrita', 3)); await wait(500); await shot('19-barra-oscuro.png');
+    await js(`await __vr.saveSettings({ theme: 'light' }); await __vr.applyTheme()`);
+    await js(`__vr.setMode('read')`); await wait(600); await shot('20-formato-leer.png');
+    log.barHiddenInRead = await ask(`document.getElementById('format-bar').hidden`);
+    await js(`__vr.setMode('edit')`);
+    await wait(1500);
+    log.formatSaved = fs.readFileSync(fmtDoc, 'utf8');
   } catch (e) { log.error = String(e && e.stack || e); }
   fs.writeFileSync(path.join(out, 'resultado.json'), JSON.stringify(log, null, 2));
   app.exit(0);

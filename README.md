@@ -20,7 +20,8 @@ Para compilarlo tú:
 - «Leer seguido»: todos los capítulos de una carpeta, uno detrás de otro, con índice.
 - Guardado automático y una copia diaria de cada documento (versiones anteriores).
 - Si otro programa (por ejemplo, una IA) cambia un documento, se recarga solo.
-- Resaltar en colores para revisar textos: clic derecho › Resaltar, o Ctrl+Mayús+H. Se guarda en el archivo (`==texto==` para el amarillo, `<mark class="verde">texto</mark>` para los demás).
+- Barra de formato al editar (títulos, negrita, cursiva, tachado, resaltado, listas, cita, enlace, quitar formato), sin ver las marcas de Markdown; «Ver marcas» las enseña en la línea que editas.
+- Resaltar en colores para revisar textos: botón del marcador en la barra, clic derecho › Resaltar, o Ctrl+Mayús+H. Se guarda en el archivo (`==texto==` para el amarillo, `<mark class="verde">texto</mark>` para los demás).
 - Buscar y reemplazar en toda la carpeta, enlaces `[[ ]]` entre documentos, esquema de títulos, objetivo diario de palabras, corrector ortográfico, tema claro u oscuro, modo foco.
 
 - Avisa una vez al día si hay una versión nueva y la instala desde la propia app (se desactiva en Ajustes). Botón de ajustes › Acerca de ValleRead y novedades.

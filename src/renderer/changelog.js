@@ -2,6 +2,15 @@
 // además de subir "version" en package.json.
 export const CHANGELOG = [
   {
+    version: '1.3.0', date: '6 de diciembre de 2026', title: 'Barra de formato',
+    items: [
+      'Encima del documento, al editar, hay una barra para dar formato sin ver el código: estilo del párrafo (texto normal o título), negrita, cursiva, tachado, resaltado en colores, listas con viñetas, numeradas y de tareas, cita, enlace y quitar formato.',
+      'Las marcas de Markdown (#, **, ==, <mark>…) ya no aparecen tampoco en la línea en la que escribes: se ve el texto como quedará. El cursor salta por encima de ellas y el Retroceso borra letras, no marcas. Al principio de un título, una lista o una cita, el Retroceso la quita.',
+      'Si prefieres ver las marcas mientras escribes, pulsa «Ver marcas» a la derecha de la barra (o en Ajustes).',
+      'Ctrl+B, Ctrl+I y Ctrl+Mayús+X ponen o quitan negrita, cursiva y tachado aunque el cursor esté en medio de la palabra; Ctrl+K pide la dirección del enlace en una ventana.'
+    ]
+  },
+  {
     version: '1.2.0', date: '6 de diciembre de 2026', title: 'Resaltar en colores',
     items: [
       'Para revisar textos: selecciona un trozo y elige un color con el clic derecho › Resaltar (amarillo, verde, azul, rojo o morado). Sin seleccionar nada se resalta la línea entera.',

@@ -1,7 +1,8 @@
 // Interfaz de ValleRead
 import { EditorView } from '@codemirror/view';
-import { createEditor, replaceKeepingCursor, headingsOf, hooks, isMarkdown, isProse, highlightSelection } from './editor.js';
-import { COLOR_IDS } from './highlight.js';
+import { createEditor, replaceKeepingCursor, headingsOf, hooks, isMarkdown, isProse, highlightSelection, refreshEditor } from './editor.js';
+import { COLORS, COLOR_IDS } from './highlight.js';
+import { toggleInline, setBlock, toggleQuote, clearFormat, formatAt, linkAtCursor, selectedText, setLink } from './format.js';
 import { renderMarkdown, renderPlain, countWords, formatNumber } from './markdown.js';
 import { icon } from './icons.js';
 import { CHANGELOG } from './changelog.js';
@@ -46,16 +47,19 @@ function showMenu(x, y, items) {
   for (const it of items) {
     if (it.sep) { const s = document.createElement('div'); s.className = 'ctx-sep'; m.appendChild(s); continue; }
     const b = document.createElement('button');
-    b.className = 'ctx-item' + (it.danger ? ' danger' : '');
-    b.textContent = it.label;
+    b.className = 'ctx-item' + (it.danger ? ' danger' : '') + (it.on ? ' on' : '') + (it.cls ? ' ' + it.cls : '');
+    if (it.html) b.innerHTML = it.html; else b.textContent = it.label;
+    if (it.title) b.title = it.title;
+    b.addEventListener('mousedown', e => e.preventDefault());
     if (it.disabled) b.disabled = true;
     b.addEventListener('click', () => { closeMenus(); it.action(); });
     m.appendChild(b);
   }
   document.body.appendChild(m);
   const r = m.getBoundingClientRect();
-  m.style.left = Math.min(x, window.innerWidth - r.width - 8) + 'px';
+  m.style.left = Math.max(8, Math.min(x, window.innerWidth - r.width - 8)) + 'px';
   m.style.top = Math.min(y, window.innerHeight - r.height - 8) + 'px';
+  return m;
 }
 
 function openModal({ title, body, buttons, wide, onClose }) {
@@ -442,6 +446,7 @@ function onEditorChange(u) {
 
 function onEditorCursor(u) {
   if (S.active && S.active.kind === 'doc') S.active.state = u.state;
+  updateFormatBarSoon();
   updateStatusSoon();
   highlightOutlineSoon();
 }
@@ -554,6 +559,152 @@ function onHighlightMenu(color) {
   ed.view.focus();
 }
 
+// ---------- barra de formato ----------
+// Encima del documento Markdown en modo Editar. Las marcas no se ven (salvo con «Ver marcas»): se pone el
+// formato seleccionando el texto y pulsando un botón, como en un procesador de textos.
+hooks.showMarks = () => !!S.settings.showMarks;
+hooks.askLink = () => askLink();
+
+const BLOCKS = [
+  { id: 'p', label: 'Texto normal', key: 'Ctrl+0' },
+  { id: 'h1', label: 'Título 1', key: 'Ctrl+1' },
+  { id: 'h2', label: 'Título 2', key: 'Ctrl+2' },
+  { id: 'h3', label: 'Título 3', key: 'Ctrl+3' }
+];
+
+function mdEditing() {
+  const t = S.active;
+  return !!(t && t.kind === 'doc' && isMarkdown(t.path) && S.mode === 'edit');
+}
+
+function runFormat(fn) {
+  if (!mdEditing()) return;
+  fn(ed.view);
+  ed.view.focus();
+  updateFormatBar();
+}
+
+const FORMAT_ACTIONS = {
+  strong: () => runFormat(v => toggleInline(v, 'strong')),
+  em: () => runFormat(v => toggleInline(v, 'em')),
+  strike: () => runFormat(v => toggleInline(v, 'strike')),
+  hl: () => runFormat(v => highlightSelection(v, hooks.highlightColor(), true)),
+  hlMenu: btn => {
+    const cur = formatAt(ed.view.state).hl;
+    const items = COLORS.map(c => ({
+      html: '<span class="sw hl-' + c.id + '"></span>' + c.label, on: cur === c.id,
+      action: () => { if (c.id !== hooks.highlightColor()) { saveSettings({ highlightColor: c.id }); sendEditorInfo(); } runFormat(v => highlightSelection(v, c.id, false)); }
+    }));
+    items.push({ sep: true }, { label: 'Quitar resaltado', disabled: !cur && ed.view.state.selection.main.empty, action: () => runFormat(v => highlightSelection(v, null, false)) });
+    popupUnder(btn, 'hlMenu', items);
+  },
+  block: btn => {
+    const cur = formatAt(ed.view.state).block;
+    popupUnder(btn, 'block', BLOCKS.map(b => ({
+      html: '<span class="blk blk-' + b.id + '">' + b.label + '</span><kbd>' + b.key + '</kbd>', on: cur === b.id, cls: 'blk-item',
+      action: () => runFormat(v => setBlock(v, b.id))
+    })));
+  },
+  ul: () => runFormat(v => setBlock(v, 'ul')),
+  ol: () => runFormat(v => setBlock(v, 'ol')),
+  task: () => runFormat(v => setBlock(v, 'task')),
+  quote: () => runFormat(v => toggleQuote(v)),
+  link: () => askLink(),
+  clear: () => runFormat(v => clearFormat(v)),
+  marks: () => {
+    saveSettings({ showMarks: !S.settings.showMarks });
+    refreshEditor(ed.view);
+    updateFormatBar();
+    if (mdEditing()) ed.view.focus();
+    toast(S.settings.showMarks ? 'Se ven las marcas de Markdown en la línea que editas' : 'Las marcas de Markdown quedan ocultas');
+  }
+};
+
+function popupUnder(btn, id, items) {
+  const r = btn.getBoundingClientRect();
+  const m = showMenu(r.left, r.bottom + 4, items);
+  m.dataset.for = id;
+  m.classList.add('fb-menu');
+}
+
+function buildFormatBar() {
+  const bar = $('format-bar');
+  const sep = '<span class="fb-sep"></span>';
+  const b = (act, inner, title, cls) => '<button class="fb-btn' + (cls ? ' ' + cls : '') + '" data-act="' + act + '" title="' + esc(title) + '">' + inner + '</button>';
+  bar.innerHTML =
+    b('block', '<span class="fb-block-label">Texto normal</span>' + icon('chevronDown', 14), 'Estilo del párrafo: texto normal o título', 'fb-block') + sep +
+    b('strong', '<b>N</b>', 'Negrita (Ctrl+B)', 'fb-txt') +
+    b('em', '<i>K</i>', 'Cursiva (Ctrl+I)', 'fb-txt fb-it') +
+    b('strike', '<s>abc</s>', 'Tachado (Ctrl+Mayús+X)', 'fb-txt fb-st') + sep +
+    '<span class="fb-split">' + b('hl', icon('marker', 18) + '<span class="fb-hl-bar"></span>', 'Resaltar con este color (Ctrl+Mayús+H). Otra vez, lo quita', 'fb-hl') +
+    b('hlMenu', icon('chevronDown', 14), 'Elegir el color del resaltado', 'fb-arrow') + '</span>' + sep +
+    b('ul', icon('listUl', 18), 'Lista con viñetas') +
+    b('ol', icon('listOl', 18), 'Lista numerada') +
+    b('task', icon('listTask', 18), 'Lista de tareas (con casillas)') +
+    b('quote', icon('quote', 18), 'Cita') + sep +
+    b('link', icon('link', 18), 'Enlace (Ctrl+K)') +
+    b('clear', icon('eraser', 18), 'Quitar el formato (negrita, cursiva, tachado y resaltados) de la selección o la línea') +
+    '<span class="grow"></span>' +
+    b('marks', icon('code', 16) + '<span>Ver marcas</span>', 'Ver las marcas de Markdown (#, **, ==…) en la línea que editas', 'fb-marks');
+  let wasOpen = null;
+  bar.addEventListener('mousedown', e => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    e.preventDefault();   // el foco se queda en el texto
+    wasOpen = document.querySelector('.ctx-menu[data-for="' + btn.dataset.act + '"]') ? btn.dataset.act : null;
+  });
+  bar.addEventListener('click', e => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const act = btn.dataset.act;
+    if (wasOpen === act) { wasOpen = null; return; }   // segundo clic en el desplegable: solo se cierra
+    if (FORMAT_ACTIONS[act]) FORMAT_ACTIONS[act](btn);
+  });
+}
+
+function updateFormatBar() {
+  const bar = $('format-bar');
+  const show = mdEditing();
+  bar.hidden = !show;
+  if (!show) return;
+  const f = formatAt(ed.view.state);
+  const on = (act, v) => { const el = bar.querySelector('[data-act="' + act + '"]'); if (el) el.classList.toggle('on', !!v); };
+  on('strong', f.strong); on('em', f.em); on('strike', f.strike);
+  on('ul', f.block === 'ul'); on('ol', f.block === 'ol'); on('task', f.block === 'task'); on('quote', f.quote);
+  on('link', f.link); on('hl', f.hl); on('marks', S.settings.showMarks);
+  const blk = BLOCKS.find(x => x.id === f.block);
+  bar.querySelector('.fb-block-label').textContent = blk ? blk.label : /^h\d$/.test(f.block) ? 'Título ' + f.block[1] : 'Texto normal';
+  const color = f.hl || hooks.highlightColor();
+  bar.querySelector('.fb-hl-bar').className = 'fb-hl-bar hl-' + color;
+}
+let formatBarFrame = 0;
+function updateFormatBarSoon() {
+  if (formatBarFrame) return;
+  formatBarFrame = requestAnimationFrame(() => { formatBarFrame = 0; updateFormatBar(); });
+}
+
+function askLink() {
+  if (!mdEditing()) return;
+  const view = ed.view;
+  const cur = linkAtCursor(view.state);
+  const wrap = document.createElement('div');
+  wrap.innerHTML = '<label class="field"><span>Dirección: una página web o un documento de la carpeta</span><input type="text" id="lk-url" spellcheck="false" placeholder="https://…"></label>' +
+    '<label class="field"><span>Texto que se ve</span><input type="text" id="lk-text"></label>';
+  const url = wrap.querySelector('#lk-url'), text = wrap.querySelector('#lk-text');
+  url.value = cur ? cur.url : '';
+  text.value = cur ? cur.text : selectedText(view.state);
+  const done = () => setTimeout(() => { view.focus(); updateFormatBar(); }, 0);
+  const buttons = [];
+  if (cur) buttons.push({ label: 'Quitar enlace', action: c => { c(); setLink(view, cur.text, ''); done(); } });
+  buttons.push({ label: 'Cancelar', action: c => { c(); done(); } });
+  buttons.push({ label: cur ? 'Cambiar' : 'Poner enlace', primary: true, action: c => {
+    const u = url.value.trim();
+    if (!u) { url.focus(); return; }
+    c(); setLink(view, text.value, u); done();
+  } });
+  openModal({ title: cur ? 'Cambiar el enlace' : 'Poner un enlace', body: wrap, buttons });
+}
+
 function setMode(m) {
   S.mode = m;
   render();
@@ -578,6 +729,7 @@ function render() {
   updateStatus();
   updateSaved();
   updateOutline();
+  updateFormatBar();
 }
 
 function renderReader() {
@@ -992,6 +1144,7 @@ function showSettings() {
     <label class="field"><span>Tamaño de letra</span><select id="set-size"></select></label>
     <label class="field"><span>Ancho del texto</span><select id="set-width"><option value="narrow">Estrecho</option><option value="medium">Medio</option><option value="wide">Ancho</option><option value="full">Toda la ventana</option></select></label>
     <label class="field"><span>Objetivo de palabras al día (0 = sin objetivo)</span><input id="set-goal" type="number" min="0" step="100"></label>
+    <label class="check"><input id="set-marks" type="checkbox"> Ver las marcas de Markdown (#, **, ==…) en la línea que editas</label>
     <label class="check"><input id="set-counts" type="checkbox"> Mostrar el número de palabras en el índice</label>
     <label class="check"><input id="set-updates" type="checkbox"> Avisar de versiones nuevas (una vez al día)</label>
     <p class="hint">Copias de seguridad: ValleRead guarda una copia de cada documento la primera vez que lo cambias cada día (las 60 últimas).</p>`;
@@ -1003,6 +1156,7 @@ function showSettings() {
   wrap.querySelector('#set-width').value = st.lineWidth || 'medium';
   wrap.querySelector('#set-goal').value = st.dailyGoal || 0;
   wrap.querySelector('#set-counts').checked = st.showCounts !== false;
+  wrap.querySelector('#set-marks').checked = !!st.showMarks;
   wrap.querySelector('#set-updates').checked = st.updateAuto !== false;
   const apply = async () => {
     await saveSettings({
@@ -1012,9 +1166,11 @@ function showSettings() {
       lineWidth: wrap.querySelector('#set-width').value,
       dailyGoal: Math.max(0, +wrap.querySelector('#set-goal').value || 0),
       showCounts: wrap.querySelector('#set-counts').checked,
+      showMarks: wrap.querySelector('#set-marks').checked,
       updateAuto: wrap.querySelector('#set-updates').checked
     });
     applyTypography(); await applyTheme(); renderSidebar(); updateStatus();
+    refreshEditor(ed.view); updateFormatBar();
     ed.view.requestMeasure();
   };
   wrap.addEventListener('change', apply);
@@ -1029,7 +1185,10 @@ function showHelp() {
       ['Ctrl+N', 'Nuevo documento'], ['Ctrl+S', 'Guardar ahora (se guarda solo)'], ['Ctrl+W', 'Cerrar pestaña'],
       ['Ctrl+Tab', 'Siguiente pestaña'], ['Ctrl+E', 'Alternar Editar / Leer'], ['Ctrl+Mayús+F', 'Buscar y reemplazar en la carpeta'],
       ['Ctrl+F', 'Buscar y reemplazar en el documento'], ['Ctrl+Mayús+E', 'Mostrar u ocultar el esquema'], ['F11', 'Modo foco'],
-      ['Ctrl+B / Ctrl+I', 'Negrita / cursiva'], ['Ctrl+Mayús+H', 'Resaltar la selección o la línea (otra vez: quitarlo). Los colores, con el clic derecho › Resaltar'], ['Ctrl+K', 'Enlace'], ['Ctrl+1, 2, 3 / Ctrl+0', 'Título de nivel 1, 2, 3 / quitar título'],
+      ['Ctrl+B / Ctrl+I', 'Negrita / cursiva (también en la barra de formato, encima del documento)'], ['Ctrl+Mayús+X', 'Tachado'],
+      ['Ctrl+Mayús+H', 'Resaltar la selección o la línea con el último color (otra vez: quitarlo). Los colores, en la barra o con el clic derecho › Resaltar'],
+      ['Ctrl+K', 'Poner o cambiar un enlace'], ['Ctrl+1, 2, 3 / Ctrl+0', 'Título de nivel 1, 2, 3 / texto normal'],
+      ['Retroceso', 'Al principio de un título, una lista o una cita, la quita'],
       ['[[', 'Enlace a otro documento (con sugerencias)'], ['Ctrl+clic', 'Abrir un enlace mientras editas'], ['F2', 'Cambiar nombre del documento']
     ].map(r => '<tr><td><kbd>' + r[0] + '</kbd></td><td>' + r[1] + '</td></tr>').join('') + '</table>',
     buttons: [{ label: 'Cerrar', primary: true, action: c => c() }]
@@ -1210,6 +1369,7 @@ async function init() {
   // botones
   $('btn-open-folder').innerHTML = icon('folderOpen'); $('btn-open-file').innerHTML = icon('file'); $('btn-new-file').innerHTML = icon('filePlus');
   $('btn-search').innerHTML = icon('search');
+  buildFormatBar();
   $('btn-outline').innerHTML = icon('outline', 16); $('btn-focus').innerHTML = icon('focus', 16); $('btn-settings').innerHTML = icon('settings', 16);
   $('btn-open-folder').onclick = openFolderDialog; $('btn-open-folder-2').onclick = openFolderDialog; $('btn-welcome-folder').onclick = openFolderDialog;
   $('btn-open-file').onclick = openFileDialog; $('btn-welcome-file').onclick = openFileDialog;

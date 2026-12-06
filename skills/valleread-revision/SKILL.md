@@ -5,7 +5,7 @@ description: Revisar, corregir o comentar textos en Markdown (.md) que el usuari
 
 # Revisar textos para ValleRead
 
-El usuario lee y edita sus documentos Markdown en **ValleRead** (Electron + CodeMirror, vista de edición y vista de lectura con markdown-it). Cuando revises un texto suyo, escribe las marcas directamente en el `.md` con el formato de abajo: ValleRead las enseña en color y él puede quitarlas o cambiarlas con el clic derecho › Resaltar, o con Ctrl+Mayús+H.
+El usuario lee y edita sus documentos Markdown en **ValleRead** (Electron + CodeMirror, vista de edición y vista de lectura con markdown-it). Cuando revises un texto suyo, escribe las marcas directamente en el `.md` con el formato de abajo: ValleRead las enseña en color, sin las marcas, y el usuario las quita o cambia con la barra de formato (botón del marcador), el clic derecho › Resaltar o Ctrl+Mayús+H. El usuario no ve el Markdown al editar, así que cuando le expliques un cambio cítale el texto tal como se ve, sin `**`, `==` ni etiquetas.
 
 ## Resaltar en colores
 

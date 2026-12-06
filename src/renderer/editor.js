@@ -1,6 +1,7 @@
 // Editor de ValleRead: CodeMirror 6 con «edición híbrida» para Markdown.
-// Fuera de la línea en la que escribes, las marcas (#, **, [](), etc.) se ocultan y el texto se ve formateado.
-import { EditorState, Compartment, Facet, EditorSelection } from '@codemirror/state';
+// Las marcas (#, **, [](), ==, etc.) se ocultan y el texto se ve formateado. En el modo sencillo (el normal)
+// se ocultan siempre y el cursor salta por encima de ellas; con «Ver marcas» se enseñan en la línea del cursor.
+import { EditorState, Compartment, Facet, EditorSelection, StateEffect, RangeSet, Prec, findClusterBreak } from '@codemirror/state';
 import { EditorView, keymap, Decoration, ViewPlugin, WidgetType, drawSelection, dropCursor } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
@@ -10,11 +11,14 @@ import { searchKeymap, highlightSelectionMatches, search } from '@codemirror/sea
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
 import { tags as t } from '@lezer/highlight';
 import { findHighlights, highlight } from './highlight.js';
+import { toggleInline, setBlock, backspaceBlock, blockPrefixLen, inCode } from './format.js';
 
 const P = window.api.path;
 
 export const docPath = Facet.define({ combine: v => v[0] || null });
-export const hooks = { openLink: null, wikiNames: () => [], highlightColor: () => 'amarillo' };
+export const hooks = { openLink: null, wikiNames: () => [], highlightColor: () => 'amarillo', showMarks: () => false, askLink: null };
+export const refreshMarks = StateEffect.define();
+export function refreshEditor(view) { view.dispatch({ effects: refreshMarks.of(null) }); }
 
 const MD_EXT = ['.md', '.markdown', '.mdown', '.mkd'];
 const PROSE_EXT = MD_EXT.concat(['.txt', '.text', '']);
@@ -96,7 +100,7 @@ function buildDecorations(view) {
   const { state } = view;
   const doc = state.doc;
   const active = new Set();
-  if (view.hasFocus) {
+  if (view.hasFocus && hooks.showMarks()) {
     for (const r of state.selection.ranges) {
       const a = doc.lineAt(r.from).number, b = doc.lineAt(r.to).number;
       for (let i = a; i <= b; i++) active.add(i);
@@ -104,14 +108,16 @@ function buildDecorations(view) {
   }
   const isActive = pos => active.has(doc.lineAt(pos).number);
   const file = state.facet(docPath);
-  const decos = [];
+  const decos = [], atoms = [];
+  const hide = (a, b) => { const r = HIDE.range(a, b); decos.push(r); atoms.push(r); };
+  const rep = (deco, a, b) => { const r = deco.range(a, b); decos.push(r); atoms.push(r); };
   const lineClass = (from, to, cls) => {
     const a = doc.lineAt(from).number, b = doc.lineAt(Math.max(from, to - 1)).number;
     for (let i = a; i <= b; i++) decos.push(lineDeco(cls).range(doc.line(i).from));
   };
   const hideWithSpace = (from, to) => {
     const next = doc.sliceString(to, to + 1);
-    decos.push(HIDE.range(from, next === ' ' ? to + 1 : to));
+    hide(from, next === ' ' ? to + 1 : to);
   };
 
   for (const { from, to } of view.visibleRanges) {
@@ -128,18 +134,18 @@ function buildDecorations(view) {
             break;
           case 'EmphasisMark':
           case 'StrikethroughMark':
-            if (!isActive(node.from)) decos.push(HIDE.range(node.from, node.to));
+            if (!isActive(node.from)) hide(node.from, node.to);
             break;
           case 'CodeMark':
-            if (node.node.parent && node.node.parent.name === 'InlineCode' && !isActive(node.from)) decos.push(HIDE.range(node.from, node.to));
+            if (node.node.parent && node.node.parent.name === 'InlineCode' && !isActive(node.from)) hide(node.from, node.to);
             break;
           case 'Link': {
             if (isActive(node.from)) break;
             const marks = [];
             for (let c = node.node.firstChild; c; c = c.nextSibling) if (c.name === 'LinkMark') marks.push(c);
             if (marks.length >= 2 && doc.sliceString(marks[0].from, marks[0].to) === '[') {
-              decos.push(HIDE.range(marks[0].from, marks[0].to));
-              decos.push(HIDE.range(marks[1].from, node.to));
+              hide(marks[0].from, marks[0].to);
+              hide(marks[1].from, node.to);
               decos.push(Decoration.mark({ class: 'cm-link-text' }).range(marks[0].to, marks[1].from));
             }
             break;
@@ -151,13 +157,13 @@ function buildDecorations(view) {
             const text = doc.sliceString(node.from, node.to);
             const alt = (/^!\[([^\]]*)\]/.exec(text) || [])[1] || '';
             const src = resolveSrc(doc.sliceString(urlNode.from, urlNode.to).replace(/^<|>$/g, ''), file);
-            decos.push(Decoration.replace({ widget: new ImageWidget(src, alt) }).range(node.from, node.to));
+            rep(Decoration.replace({ widget: new ImageWidget(src, alt) }), node.from, node.to);
             return false;
           }
           case 'TaskMarker':
             if (!isActive(node.from)) {
               const checked = /x/i.test(doc.sliceString(node.from, node.to));
-              decos.push(Decoration.replace({ widget: new CheckboxWidget(checked, node.from) }).range(node.from, node.to));
+              rep(Decoration.replace({ widget: new CheckboxWidget(checked, node.from) }), node.from, node.to);
               if (checked) {
                 const line = doc.lineAt(node.from);
                 if (node.to + 1 < line.to) decos.push(Decoration.mark({ class: 'cm-task-done' }).range(node.to + 1, line.to));
@@ -170,7 +176,7 @@ function buildDecorations(view) {
             const item = node.node.parent;
             const isTask = item && item.getChild('Task');
             if (isTask) hideWithSpace(node.from, node.to);
-            else if (ch === '-' || ch === '*' || ch === '+') decos.push(Decoration.replace({ widget: new BulletWidget() }).range(node.from, node.to));
+            else if (ch === '-' || ch === '*' || ch === '+') rep(Decoration.replace({ widget: new BulletWidget() }), node.from, node.to);
             break;
           }
           case 'Blockquote':
@@ -180,7 +186,7 @@ function buildDecorations(view) {
             if (!isActive(node.from)) hideWithSpace(node.from, node.to);
             break;
           case 'HorizontalRule':
-            if (!isActive(node.from)) { lineClass(node.from, node.to, 'cm-hr'); decos.push(HIDE.range(node.from, node.to)); }
+            if (!isActive(node.from)) { lineClass(node.from, node.to, 'cm-hr'); hide(node.from, node.to); }
             break;
           case 'FencedCode':
           case 'CodeBlock':
@@ -208,8 +214,8 @@ function buildDecorations(view) {
       const inner = syntaxTree(state).resolveInner(a, 1);
       if (/Code/.test(inner.name)) continue;
       if (!isActive(a)) {
-        decos.push(HIDE.range(a, a + 2));
-        decos.push(HIDE.range(b - 2, b));
+        hide(a, a + 2);
+        hide(b - 2, b);
       }
       decos.push(Decoration.mark({ class: 'cm-wikilink' }).range(a + 2, b - 2));
     }
@@ -225,8 +231,8 @@ function buildDecorations(view) {
             decos.push(HL_TAG.range(a, line.from + h.innerFrom));
             decos.push(HL_TAG.range(line.from + h.innerTo, b));
           } else {
-            decos.push(HIDE.range(a, line.from + h.innerFrom));
-            decos.push(HIDE.range(line.from + h.innerTo, b));
+            hide(a, line.from + h.innerFrom);
+            hide(line.from + h.innerTo, b);
           }
           if (h.innerTo > h.innerFrom) decos.push(hlDeco(h.color).range(line.from + h.innerFrom, line.from + h.innerTo));
         }
@@ -234,11 +240,7 @@ function buildDecorations(view) {
       pos = line.to + 1;
     }
   }
-  return Decoration.set(decos, true);
-}
-
-function inCode(state, pos) {
-  return /Code|HTMLBlock|Comment/.test(syntaxTree(state).resolveInner(pos, 1).name);
+  return { decos: Decoration.set(decos, true), atoms: RangeSet.of(atoms, true) };
 }
 
 const HL_TAG = Decoration.mark({ class: 'cm-hl-tag' });
@@ -251,12 +253,70 @@ export function highlightSelection(view, color, toggle) {
 }
 
 const hybrid = ViewPlugin.fromClass(class {
-  constructor(view) { this.decorations = buildDecorations(view); }
+  constructor(view) { this.build(view); }
+  build(view) { const r = buildDecorations(view); this.decorations = r.decos; this.atoms = r.atoms; }
   update(u) {
-    if (u.docChanged || u.viewportChanged || u.selectionSet || u.focusChanged || syntaxTree(u.startState) !== syntaxTree(u.state))
-      this.decorations = buildDecorations(u.view);
+    if (u.docChanged || u.viewportChanged || u.selectionSet || u.focusChanged || syntaxTree(u.startState) !== syntaxTree(u.state) ||
+        u.transactions.some(tr => tr.effects.some(e => e.is(refreshMarks))))
+      this.build(u.view);
   }
 }, { decorations: v => v.decorations });
+
+// En el modo sencillo el cursor salta las marcas ocultas como si fueran un solo carácter...
+const atomic = EditorView.atomicRanges.of(view => {
+  const p = view.plugin(hybrid);
+  return p && !hooks.showMarks() ? p.atoms : RangeSet.empty;
+});
+
+// ...y no se queda delante de las marcas de un título, una lista o una cita (escribiría antes de ellas)
+const snapPrefix = EditorState.transactionFilter.of(tr => {
+  if (!tr.selection || hooks.showMarks()) return tr;
+  const st = tr.state, sel = tr.selection;
+  let changed = false;
+  const ranges = sel.ranges.map(r => {
+    if (!r.empty) return r;
+    const line = st.doc.lineAt(r.head);
+    const pre = blockPrefixLen(line.text);
+    if (pre && r.head - line.from < pre && !inCode(st, line.from)) { changed = true; return EditorSelection.cursor(line.from + pre); }
+    return r;
+  });
+  return changed ? [tr, { selection: EditorSelection.create(ranges, sel.mainIndex), sequential: true }] : tr;
+});
+
+// Borrar junto a una marca oculta borra la letra de al lado, no la marca (que dejaría el resto a la vista).
+// Si el formato se queda vacío, se quita entero.
+function hiddenAt(view, pos, forward) {
+  const p = view.plugin(hybrid);
+  if (!p) return null;
+  let found = null;
+  p.atoms.between(Math.max(0, pos - 1), pos + 1, (from, to) => {
+    if (to > from && (forward ? from === pos : to === pos)) { found = { from, to }; return false; }
+  });
+  return found;
+}
+
+function deleteVisible(view, forward) {
+  const { state } = view;
+  const r = state.selection.main;
+  if (!r.empty || state.selection.ranges.length > 1) return false;
+  let p = r.head, h, skipped = false;
+  while ((h = hiddenAt(view, p, forward))) { p = forward ? h.to : h.from; skipped = true; }
+  if (!skipped || (forward ? p >= state.doc.length : p <= 0)) return false;
+  const line = state.doc.lineAt(p);
+  let q;
+  if (forward) q = p >= line.to ? p + 1 : line.from + findClusterBreak(line.text, p - line.from, true);
+  else q = p <= line.from ? p - 1 : line.from + findClusterBreak(line.text, p - line.from, false);
+  let a = Math.min(p, q), b = Math.max(p, q);
+  const before = hiddenAt(view, a, false), after = hiddenAt(view, b, true);
+  if (before && after && state.doc.lineAt(before.from).number === state.doc.lineAt(after.to).number) { a = before.from; b = after.to; }
+  view.dispatch({ changes: { from: a, to: b }, selection: { anchor: a }, scrollIntoView: true, userEvent: forward ? 'delete.forward' : 'delete.backward' });
+  return true;
+}
+
+const simpleKeys = Prec.highest(keymap.of([
+  { key: 'Backspace', run: view => !hooks.showMarks() && (backspaceBlock(view) || deleteVisible(view, false)) },
+  { key: 'Delete', run: view => !hooks.showMarks() && deleteVisible(view, true) }
+]));
 
 // ---------- enlaces ----------
 function linkAt(view, pos) {
@@ -310,52 +370,25 @@ function wikiComplete(ctx) {
 }
 
 // ---------- atajos de formato ----------
-function wrap(mark) {
-  return view => {
-    const { state } = view;
-    const tr = state.changeByRange(r => {
-      const text = state.sliceDoc(r.from, r.to);
-      const before = state.sliceDoc(r.from - mark.length, r.from), after = state.sliceDoc(r.to, r.to + mark.length);
-      if (before === mark && after === mark)
-        return { changes: [{ from: r.from - mark.length, to: r.from }, { from: r.to, to: r.to + mark.length }], range: EditorSelection.range(r.from - mark.length, r.to - mark.length) };
-      if (text.startsWith(mark) && text.endsWith(mark) && text.length >= mark.length * 2)
-        return { changes: { from: r.from, to: r.to, insert: text.slice(mark.length, text.length - mark.length) }, range: EditorSelection.range(r.from, r.to - mark.length * 2) };
-      return { changes: { from: r.from, to: r.to, insert: mark + text + mark }, range: EditorSelection.range(r.from + mark.length, r.to + mark.length) };
-    });
-    view.dispatch(state.update(tr, { scrollIntoView: true, userEvent: 'input' }));
-    return true;
-  };
-}
-
 function insertLink(view) {
+  if (hooks.askLink) { hooks.askLink(view); return true; }
   const r = view.state.selection.main;
   const text = view.state.sliceDoc(r.from, r.to) || 'texto';
   view.dispatch({ changes: { from: r.from, to: r.to, insert: '[' + text + '](url)' }, selection: { anchor: r.from + text.length + 3, head: r.from + text.length + 6 } });
   return true;
 }
 
-function setHeading(level) {
-  return view => {
-    const line = view.state.doc.lineAt(view.state.selection.main.head);
-    const m = /^(#{1,6})\s+/.exec(line.text);
-    const cur = m ? m[0].length : 0;
-    const insert = level > 0 && !(m && m[1].length === level) ? '#'.repeat(level) + ' ' : '';
-    view.dispatch({ changes: { from: line.from, to: line.from + cur, insert } });
-    return true;
-  };
-}
-
 const mdKeys = keymap.of([
-  { key: 'Mod-b', run: wrap('**') },
-  { key: 'Mod-i', run: wrap('*') },
+  { key: 'Mod-b', run: view => toggleInline(view, 'strong') || true },
+  { key: 'Mod-i', run: view => toggleInline(view, 'em') || true },
   { key: 'Mod-k', run: insertLink },
-  { key: 'Mod-Shift-x', run: wrap('~~') },
+  { key: 'Mod-Shift-x', run: view => toggleInline(view, 'strike') || true },
   { key: 'Mod-Shift-h', run: view => { highlightSelection(view, hooks.highlightColor(), true); return true; } },
-  { key: 'Mod-`', run: wrap('`') },
-  { key: 'Mod-0', run: setHeading(0) },
-  { key: 'Mod-1', run: setHeading(1) },
-  { key: 'Mod-2', run: setHeading(2) },
-  { key: 'Mod-3', run: setHeading(3) }
+  { key: 'Mod-`', run: view => toggleInline(view, 'code') || true },
+  { key: 'Mod-0', run: view => setBlock(view, 'p') || true },
+  { key: 'Mod-1', run: view => setBlock(view, 'h1') || true },
+  { key: 'Mod-2', run: view => setBlock(view, 'h2') || true },
+  { key: 'Mod-3', run: view => setBlock(view, 'h3') || true }
 ]);
 
 const phrases = EditorState.phrases.of({
@@ -385,7 +418,7 @@ export function createEditor(parent, callbacks) {
       highlightSelectionMatches(),
       phrases,
       language.of(md ? markdown({ base: markdownLanguage, codeLanguages: languages }) : []),
-      md ? [hybrid, syntaxHighlighting(mdHighlight), autocompletion({ override: [wikiComplete], icons: false }), mdKeys, linkClicks] : [syntaxHighlighting(mdHighlight), bracketMatching(), closeBrackets()],
+      md ? [hybrid, atomic, snapPrefix, simpleKeys, syntaxHighlighting(mdHighlight), autocompletion({ override: [wikiComplete], icons: false }), mdKeys, linkClicks] : [syntaxHighlighting(mdHighlight), bracketMatching(), closeBrackets()],
       keymap.of([].concat(md ? [] : closeBracketsKeymap, defaultKeymap, searchKeymap, historyKeymap, completionKeymap, [indentWithTab])),
       EditorView.contentAttributes.of({ spellcheck: prose ? 'true' : 'false', lang: 'es', autocorrect: 'on' }),
       EditorView.editorAttributes.of({ class: md ? 'is-md' : prose ? 'is-prose' : 'is-code' }),
