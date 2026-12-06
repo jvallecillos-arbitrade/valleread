@@ -2,6 +2,14 @@
 // además de subir "version" en package.json.
 export const CHANGELOG = [
   {
+    version: '1.3.3', date: '6 de diciembre de 2026', title: 'Escribir al final de un resaltado',
+    items: [
+      'Escribir un espacio al final de un resaltado amarillo, una negrita o un tachado ya no hace aparecer el código, y si sigues escribiendo, lo nuevo continúa con ese formato, como en Word.',
+      'Intro en medio de un resaltado o una negrita lo cierra en esa línea y lo continúa en la siguiente; al final, simplemente pasa a la línea siguiente.',
+      'Borrar la última palabra de un resaltado tampoco deja el código a la vista.'
+    ]
+  },
+  {
     version: '1.3.2', date: '6 de diciembre de 2026', title: 'Borrar sin que salga el código',
     items: [
       'Si borras un trozo que coge el principio o el final de un resaltado, una negrita, una cursiva o un enlace, ya no aparece el código: el formato sigue en lo que queda.',

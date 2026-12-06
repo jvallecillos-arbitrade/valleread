@@ -1,7 +1,7 @@
 // Órdenes de formato para la barra de edición: negrita, cursiva, tachado, títulos, listas, cita, enlaces
 // y quitar formato. Trabajan sobre el Markdown con el árbol de sintaxis, para que quien escribe no tenga
 // que ver ni teclear las marcas.
-import { EditorSelection, Transaction } from '@codemirror/state';
+import { EditorSelection, Transaction, StateField, StateEffect } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import { findHighlights } from './highlight.js';
 
@@ -267,23 +267,23 @@ function spansIn(state, a, b) {
     const mk = INLINE_NODES[n.name];
     if (mk) {
       const m = n.node.getChildren(mk);
-      if (m.length >= 2) out.push({ from: n.from, innerFrom: m[0].to, innerTo: m[m.length - 1].from, to: n.to });
+      if (m.length >= 2) out.push({ from: n.from, innerFrom: m[0].to, innerTo: m[m.length - 1].from, to: n.to, fragile: n.name !== 'InlineCode', split: true });
     } else if (n.name === 'Link') {
       const m = n.node.getChildren('LinkMark');
-      if (m.length >= 2 && state.sliceDoc(m[0].from, m[0].to) === '[') out.push({ from: n.from, innerFrom: m[0].to, innerTo: m[1].from, to: n.to });
+      if (m.length >= 2 && state.sliceDoc(m[0].from, m[0].to) === '[') out.push({ from: n.from, innerFrom: m[0].to, innerTo: m[1].from, to: n.to, fragile: false, split: false });
     } else if (/^(FencedCode|CodeBlock|HTMLBlock)$/.test(n.name)) return false;
   } });
   const la = state.doc.lineAt(a).number, lb = state.doc.lineAt(b).number;
   for (let i = la; i <= lb; i++) {
     const line = state.doc.line(i);
     for (const h of findHighlights(line.text)) {
-      if (!inCode(state, line.from + h.from)) out.push({ from: line.from + h.from, innerFrom: line.from + h.innerFrom, innerTo: line.from + h.innerTo, to: line.from + h.to });
+      if (!inCode(state, line.from + h.from)) out.push({ from: line.from + h.from, innerFrom: line.from + h.innerFrom, innerTo: line.from + h.innerTo, to: line.from + h.to, fragile: h.innerFrom - h.from === 2, split: true });
     }
     const re = /\[\[([^\[\]\n]+?)\]\]/g;
     let m;
     while ((m = re.exec(line.text))) {
       const f = line.from + m.index;
-      if (!inCode(state, f)) out.push({ from: f, innerFrom: f + 2, innerTo: f + m[0].length - 2, to: f + m[0].length });
+      if (!inCode(state, f)) out.push({ from: f, innerFrom: f + 2, innerTo: f + m[0].length - 2, to: f + m[0].length, fragile: false, split: false });
     }
   }
   return out;
@@ -371,6 +371,99 @@ export function protectMarks(tr) {
   if (st.selection.ranges.length === 1) selection = EditorSelection.cursor(firstIns != null ? cs.mapPos(firstIns, -1) + firstLen : cs.mapPos(firstA, -1));
   else selection = st.selection.map(cs, 1);
   return { changes: cs, selection, effects: tr.effects, scrollIntoView: tr.scrollIntoView, annotations: Transaction.userEvent.of(tr.annotation(Transaction.userEvent)) };
+}
+
+// ---------- escribir al final de un formato ----------
+// ==texto ==, **texto ** o ~~texto ~~ (con un espacio antes del cierre) no valen en Markdown y enseñarían las
+// marcas. El espacio escrito (o el que queda al borrar) al final de uno de esos formatos se pone fuera, detrás
+// del cierre, y se recuerda en pendingTail: si se sigue escribiendo justo ahí, el cierre se lleva detrás de lo
+// nuevo, como en un procesador de textos. Intro dentro de un formato lo cierra en esa línea y lo vuelve a abrir.
+const setTail = StateEffect.define();
+export const pendingTail = StateField.define({
+  create: () => null,
+  update(v, tr) {
+    for (const e of tr.effects) if (e.is(setTail)) return e.value;
+    return tr.docChanged || tr.selection ? null : v;
+  }
+});
+
+function oneInsert(tr) {
+  let r = null, n = 0;
+  tr.changes.iterChanges((a, b, fb, tb, ins) => { n++; r = { a, b, text: ins.toString() }; });
+  return n === 1 ? r : null;
+}
+
+function specFor(tr, changes, cursor, tail) {
+  return { changes, selection: EditorSelection.cursor(cursor), effects: setTail.of(tail || null), scrollIntoView: true,
+    annotations: Transaction.userEvent.of(tr.annotation(Transaction.userEvent)) };
+}
+
+export function smartTyping(tr) {
+  if (!tr.docChanged || tr.isUserEvent('input.format') || tr.isUserEvent('delete.format') ||
+      !(tr.isUserEvent('input') || tr.isUserEvent('delete'))) return tr;
+  const st = tr.startState;
+  if (st.selection.ranges.length > 1) return tr;
+  const c = oneInsert(tr);
+  if (!c) return tr;
+  const sel = st.selection.main;
+  const tail = st.field(pendingTail, false);
+
+  // seguir escribiendo detrás de un espacio que se sacó del formato
+  if (tail && c.a === c.b && c.a === tail.cursor && sel.empty && c.text && !/\n/.test(c.text)) {
+    const mark = st.sliceDoc(tail.from, tail.to);
+    if (/^[=*_~]+$/.test(mark) && /^[ \t]*$/.test(st.sliceDoc(tail.to, tail.cursor))) {
+      if (/^[ \t]+$/.test(c.text)) return specFor(tr, { from: c.a, insert: c.text }, c.a + c.text.length, { from: tail.from, to: tail.to, cursor: c.a + c.text.length });
+      return specFor(tr, [{ from: tail.from, to: tail.to }, { from: c.a, insert: c.text + mark }], c.a - mark.length + c.text.length);
+    }
+  }
+
+  const spans = spansIn(st, c.a, c.b);
+
+  // espacio escrito al principio o al final del texto de un formato
+  if (c.a === c.b && sel.empty && /^[ \t]+$/.test(c.text)) {
+    const s = spans.find(x => x.fragile && x.innerTo === c.a && x.innerFrom < c.a);
+    if (s) {
+      const len = c.text.length;
+      return specFor(tr, { from: s.to, insert: c.text }, s.to + len, { from: s.innerTo, to: s.to, cursor: s.to + len });
+    }
+    const s2 = spans.find(x => x.fragile && x.innerFrom === c.a && x.innerTo > c.a);
+    if (s2) return specFor(tr, { from: s2.from, insert: c.text }, c.a + c.text.length);
+  }
+
+  // Intro dentro de un formato
+  // (el editor, al partir la línea, también quita los espacios de alrededor del cursor: c.a..c.b)
+  if (sel.empty && /\n/.test(c.text) && /^[ \t]*$/.test(st.sliceDoc(c.a, c.b))) {
+    const p = c.a, q = c.b;
+    const inside = spans.filter(x => x.innerFrom <= p && q <= x.innerTo && x.from < p && q < x.to);
+    if (inside.length === 1 && inside[0].split) {
+      const s = inside[0];
+      if (q === s.innerTo) return specFor(tr, [{ from: p, to: q }, { from: s.to, insert: c.text }], s.to - (q - p) + c.text.length);
+      if (p === s.innerFrom) return specFor(tr, [{ from: s.from, insert: c.text }, { from: p, to: q }], p + c.text.length);
+      const open = st.sliceDoc(s.from, s.innerFrom), close = st.sliceDoc(s.innerTo, s.to);
+      // los espacios que quedarían junto a las marcas van fuera
+      const before = /[ \t]*$/.exec(st.sliceDoc(s.innerFrom, p))[0].length, after = /^[ \t]*/.exec(st.sliceDoc(q, s.innerTo))[0].length;
+      const ins = close + c.text + open;
+      return specFor(tr, { from: p - before, to: q + after, insert: ins }, p - before + ins.length);
+    }
+  }
+
+  // borrar hasta dejar un espacio al final del texto de un formato
+  if (!c.text && c.b > c.a) {
+    const s = spans.find(x => x.fragile && x.innerTo === c.b && c.a > x.innerFrom);
+    if (s) {
+      const rest = st.sliceDoc(s.innerFrom, c.a), sp = /[ \t]*$/.exec(rest)[0].length;
+      if (sp && sp < rest.length) {
+        const ws = rest.slice(rest.length - sp), from = c.a - sp, markLen = s.to - s.innerTo;
+        return specFor(tr, [{ from, to: c.b }, { from: s.to, insert: ws }], from + markLen + sp, { from, to: from + markLen, cursor: from + markLen + sp });
+      }
+    }
+  }
+  return tr;
+}
+
+export function editFilter(tr) {
+  const r = smartTyping(tr);
+  return r === tr ? protectMarks(tr) : r;
 }
 
 // ---------- estado para la barra ----------

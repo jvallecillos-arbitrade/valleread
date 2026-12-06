@@ -579,6 +579,15 @@ async function runTest() {
     log.deleteWholeHighlight = await ask(`!${doc()}.includes('==')`);
     log.noMarksVisible = await ask(`!__vr.ed.view.contentDOM.innerText.includes('<mark') && !__vr.ed.view.contentDOM.innerText.includes('==') && !__vr.ed.view.contentDOM.innerText.includes('</')`);
     await shot('23-borrar-resaltado.png');
+    // escribir un espacio y seguir al final de un resaltado amarillo, e Intro en medio de otro
+    await js(`(() => { const v = __vr.ed.view; v.dispatch({ changes: { from: v.state.doc.length, insert: '\\nCarla ==no tenía== fin y ==dos palabras== más.\\n' } }); })()`); await wait(300);
+    await js(put('== fin', 0)); await wait(100);
+    for (const ch of [' ', 'd', 'e']) { win.webContents.sendInputEvent({ type: 'char', keyCode: ch }); await wait(120); }
+    log.typeSpaceAtEnd = await ask(`${doc()}.includes('==no tenía de== fin')`);
+    await js(put('palabras==', -1, 0)); await key('Return'); await wait(200);
+    log.enterInsideHighlight = await ask(`${doc()}.includes('==dos==\\n==palabras== más.')`);
+    log.noMarksAfterTyping = await ask(`!__vr.ed.view.contentDOM.innerText.includes('==')`);
+    await shot('24-escribir-al-final.png');
     await wait(1500);
     log.formatSaved = fs.readFileSync(fmtDoc, 'utf8');
   } catch (e) { log.error = String(e && e.stack || e); }

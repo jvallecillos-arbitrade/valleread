@@ -11,7 +11,7 @@ import { searchKeymap, highlightSelectionMatches, search } from '@codemirror/sea
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
 import { tags as t } from '@lezer/highlight';
 import { findHighlights, highlight } from './highlight.js';
-import { toggleInline, setBlock, backspaceBlock, blockPrefixLen, inCode, protectMarks } from './format.js';
+import { toggleInline, setBlock, backspaceBlock, blockPrefixLen, inCode, editFilter, pendingTail } from './format.js';
 
 const P = window.api.path;
 
@@ -283,8 +283,9 @@ const snapPrefix = EditorState.transactionFilter.of(tr => {
   return changed ? [tr, { selection: EditorSelection.create(ranges, sel.mainIndex), sequential: true }] : tr;
 });
 
-// Borrar un trozo que coge solo el principio o el final de un formato no deja la otra marca a la vista
-const keepMarks = EditorState.transactionFilter.of(tr => hooks.showMarks() ? tr : protectMarks(tr));
+// Borrar un trozo que coge solo el principio o el final de un formato no deja la otra marca a la vista, y un
+// espacio o un Intro al final de un formato tampoco (ver smartTyping)
+const keepMarks = [pendingTail, EditorState.transactionFilter.of(tr => hooks.showMarks() ? tr : editFilter(tr))];
 
 // Borrar junto a una marca oculta borra la letra de al lado, no la marca (que dejaría el resto a la vista).
 // Si el formato se queda vacío, se quita entero.
